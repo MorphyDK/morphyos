@@ -186,9 +186,15 @@ KNOWN = [(re.compile(r"(^|[^a-z])(" + k[0] + r")([^a-z]|$)", re.I), *k[1:]) for 
 SPARE = [("#7c8cf0", "#3d469f"), ("#4fb3bf", "#1f646e"), ("#c08bdc", "#6a3a86"), ("#d99a5b", "#80501f"), ("#7fae6a", "#3d6530")]
 
 
+SHORT = {"pve", "pbs", "ups", "nas", "vpn", "dns", "nut", "tv"}
+
+
 def tidy(name):
-    """plex -> Plex, pbs -> PBS. A name with capitals or dots is shown as it is."""
-    return name if not name.islower() or "." in name else name.upper() if len(name) <= 3 else name[:1].upper() + name[1:]
+    """plex -> Plex, pve-ups -> PVE-UPS. A name with capitals or dots is shown as it is."""
+    if not name.islower() or "." in name:
+        return name
+    parts = [p.upper() if len(p) <= 3 and p in SHORT or len(name) <= 3 else p for p in name.split("-")]
+    return "-".join([parts[0][:1].upper() + parts[0][1:]] + parts[1:])
 
 
 def look(name, gid):
