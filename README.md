@@ -24,6 +24,8 @@ On a phone it becomes a home screen with full-screen pages:
 
 A **red number** on an icon is updates that are waiting. A **yellow number with a play sign** on Plex is how many are watching.
 
+The **bell** at the top shows what happened last. A blue dot means that there is something new. You can also pause the small messages there. History still remembers everything.
+
 ## The lighthouse
 
 The light in the lighthouse shows how your homelab is doing.
@@ -65,7 +67,7 @@ The logos come from [dashboard-icons](https://github.com/homarr-labs/dashboard-i
 
 ### The menu bar and the boxes
 
-The bar at the top can show small versions of Proxmox, Power, Backup, Pi-hole, Plex and Storage. Under **Menu bar and boxes** in the MorphyOS menu you choose for each of them: at the top, as a box on the desktop, both or not at all. Click on one to open it. If there is not enough room, the small numbers go first.
+The bar at the top can show small versions of Proxmox, Power, Backup, Pi-hole, Plex and Storage. Under **Menu bar and boxes** in the MorphyOS menu you choose for each of them: at the top, as a box on the desktop, both or not at all. Click on one to open it, or right click on a box to move it to the bar. If there is not enough room, the small numbers go first.
 
 ![The menu bar and Pi-hole](docs/bar.jpg)
 
