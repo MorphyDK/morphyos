@@ -115,6 +115,8 @@ You need a **new line on all machines** if you install MorphyOS from scratch or 
 
 ### Remove it again
 
+**Stop updating** in MorphyOS makes it leave a machine alone. The script and the keys stay on the machine, so you can start again with one click. To take them away too, use the lines below.
+
 Run these as root on the machine. The first one stops updates, the second one stops the terminal key, and the third one is only for Plex:
 
 ```bash
@@ -122,6 +124,37 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/MorphyDK/morphyos/main/u
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/MorphyDK/morphyos/main/shell.sh)" _ --remove
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/MorphyDK/morphyos/main/plex.sh)" _ --remove
 ```
+
+## Logging in with the Terminal
+
+You need two different secrets. Don't use the same one for both.
+
+| Secret | What it is for | When you type it |
+|---|---|---|
+| **Your MorphyOS password** | Opens MorphyOS | When you log in to MorphyOS, and again before a terminal opens if it is more than ten minutes ago |
+| **Your terminal key words** | Unlock your key to the machines | Every time you log in to a machine with `ssh` |
+
+**The first time:**
+
+1. Open the **MorphyOS menu**, then **Terminal key**. Choose your words and press **Make the key**
+2. Open **Updates for your machines** and copy the line. Paste it as root on each machine, once
+
+**Every time after that:**
+
+1. Open a machine and press **Terminal**, then click `ssh plex`. Or type `ssh plex` in the Terminal yourself
+2. Type your terminal key words and press **Enter**
+3. You are in. Everything you type now happens on that machine. Type `exit` to come back
+
+> [!IMPORTANT]
+> **Nothing shows while you type your words.** No letters, no dots, and the cursor stands still. That is how SSH hides a secret. MorphyOS tells you when it waits for your words, and a green light shows that your typing arrives. The same goes for passwords you type on the machine itself, for example with `sudo`, but there without the green light.
+
+**If it does not work:**
+
+- *That was not right:* type the words again. You have three tries. Capital letters matter
+- *It does not know your terminal key yet:* the line has not been pasted on that machine, or you have made a new key since
+- *You forgot the words:* nobody can show them to you. Make a new key under **Terminal key**, and paste the new line on your machines. Updates still work in the meantime, and you can always get in through the Console in Proxmox
+
+You never need the words for the update and restart buttons, or to paste the line on a new machine.
 
 ## Safety
 

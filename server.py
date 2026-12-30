@@ -1370,7 +1370,7 @@ def shell_change(what, a, sid):
                 raise No("Proxmox does not know its address. For a VM: install the QEMU guest agent")
             if not shell.USER.fullmatch(user):
                 raise No("That user name does not look right")
-            return {"ticket": shell.ticket(sid, {"id": g["id"], "name": face(cfg, g)["name"], "ip": ip, "user": user}), "ip": ip}
+            return {"ticket": shell.ticket(sid, {"id": g["id"], "name": face(cfg, g)["name"], "ip": ip, "user": user}), "ip": ip, "key": bool(shell.public(STATE))}
         if what == "key":
             shell.make_key(STATE, a.get("words"))
         elif what == "drop":

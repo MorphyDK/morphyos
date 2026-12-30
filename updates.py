@@ -101,13 +101,16 @@ class Updates:
         m = re.match(r"morphyos-update (\d+)", p.stdout if p else "")
         if not m:
             return "Not set up yet"
-        self.change(lambda c: c.setdefault("updates", {}).update({str(int(gid)): {"ip": ip, "v": int(m.group(1))}}))
+        def yes(c):
+            c.setdefault("updates", {})[str(int(gid))] = {"ip": ip, "v": int(m.group(1))}
+            (c.get("updates_off") or {}).pop(str(int(gid)), None)
+        self.change(yes)
         return ""
 
     def find(self, machines):
         """machines: [(id, ip)]. Asks all of them that are not ready yet."""
-        have = self.ready()
-        todo = [(g, ip) for g, ip in machines if str(g) not in have or have[str(g)]["ip"] != ip]
+        have, off = self.ready(), self.config().get("updates_off") or {}
+        todo = [(g, ip) for g, ip in machines if str(g) not in off and (str(g) not in have or have[str(g)]["ip"] != ip)]
         with ThreadPoolExecutor(max_workers=8) as pool:
             new = [g for (g, _), why in zip(todo, pool.map(lambda x: self.greet(*x), todo)) if not why]
         if new:
@@ -115,8 +118,14 @@ class Updates:
         return new
 
     def forget(self, gid):
+        """No more updates from here. The machine itself is not touched, and it stays off until somebody turns it on again."""
         gid = str(int(gid))
-        self.change(lambda c: (c.get("updates") or {}).pop(gid, None))
+
+        def no(c):
+            e = (c.get("updates") or {}).pop(gid, None)
+            if e:
+                c.setdefault("updates_off", {})[gid] = e["ip"]
+        self.change(no)
         with self.lock:
             self.waiting().pop(gid, None)
             self.write("updates.json", self.waiting())
@@ -281,7 +290,7 @@ class Updates:
     def view(self, gid):
         gid = str(gid)
         if gid not in self.ready():
-            return {"ready": False}
+            return {"ready": False, "off": (self.config().get("updates_off") or {}).get(gid) or ""}
         w = self.waiting().get(gid)
         return {"ready": True, "ups": w["n"] if w else None, "sec": w["s"] if w else 0, "again": bool(w and w["reboot"]), "lost": bool(w and w.get("lost"))}
 

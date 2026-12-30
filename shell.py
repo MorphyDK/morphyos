@@ -53,10 +53,34 @@ def command(folder, target):
     os.makedirs(os.path.dirname(known), mode=0o700, exist_ok=True)
     off = [f"-o{x}" for x in ("ProxyCommand=none", "PermitLocalCommand=no", "ClearAllForwardings=yes", "ForwardAgent=no", "ForwardX11=no", "ControlMaster=no",
                               "ControlPath=none", "IdentityAgent=none", "IdentitiesOnly=yes", "EnableEscapeCommandline=no", "NumberOfPasswordPrompts=3",
-                              "ConnectTimeout=8", "ServerAliveInterval=30", "ServerAliveCountMax=4", "StrictHostKeyChecking=accept-new", "GSSAPIAuthentication=no")]
+                              "ConnectTimeout=8", "ServerAliveInterval=30", "ServerAliveCountMax=4", "StrictHostKeyChecking=accept-new", "GSSAPIAuthentication=no", "SendEnv=LC_CTYPE")]       # LC_CTYPE: so æ, ø and å work everywhere
     who = [f"-oIdentityFile={key}", "-oPreferredAuthentications=publickey,password,keyboard-interactive"] if os.path.exists(key) else \
         ["-oIdentityFile=none", "-oPubkeyAuthentication=no", "-oPreferredAuthentications=password,keyboard-interactive"]
     return ["ssh", "-F", "/dev/null", "-e", "none", "-tt", *off, *who, f"-oUserKnownHostsFile={known}", "-l", target["user"], "--", target["ip"]]
+
+
+class Asking:
+    """Knows when ssh waits for something that is not shown while you type, so the page can say so. It looks at the
+    terminal itself (letters are hidden) and at the question, never at what is typed. Quiet once you are logged in."""
+
+    def __init__(self, fd, folder):
+        self.fd, self.line, self.kind, self.n, self.over = fd, b"", "", 0, False
+        self.mine = f"Enter passphrase for key '{os.path.join(folder, 'shell_key')}':".encode()
+
+    def look(self, data):
+        """The news for the page as text, or None."""
+        if self.over:
+            return None
+        mode = termios.tcgetattr(self.fd)[3]
+        self.over = not mode & termios.ICANON            # ssh has handed the keyboard to the machine: logged in
+        self.line = (self.line + data).rsplit(b"\n", 1)[-1][-600:]
+        q = self.line.strip()
+        kind = "" if self.over or mode & termios.ECHO or not q.endswith(b":") else "words" if q == self.mine else "password"
+        if not self.over and kind == self.kind and not (kind and b"\n" in data):
+            return None
+        self.n += kind == "words"
+        self.kind = kind
+        return json.dumps({"ask": kind, "n": self.n, "in": self.over})
 
 
 class Socket:
@@ -131,11 +155,12 @@ def run(conn, folder, target, still_in):
         pid, fd = pty.fork()
         if pid == 0:                         # the child: nothing but ssh, with a clean environment
             try:
-                os.execvpe(cmd[0], cmd, {"TERM": "xterm-256color", "PATH": "/usr/bin:/bin", "HOME": folder, "LANG": "C.UTF-8"})
+                os.execvpe(cmd[0], cmd, {"TERM": "xterm-256color", "PATH": "/usr/bin:/bin", "HOME": folder, "LANG": "C.UTF-8", "LC_CTYPE": "C.UTF-8"})
             finally:
                 os._exit(127)
         fcntl.fcntl(fd, fcntl.F_SETFL, fcntl.fcntl(fd, fcntl.F_GETFL) | os.O_NONBLOCK)
         active = looked = time.time()
+        asking = Asking(fd, folder)
         todo = b""                           # typed, but not taken by ssh yet (a long paste)
         while True:
             r, w, _ = select.select([conn, fd], [fd] if todo else [], [], 5)
@@ -157,6 +182,9 @@ def run(conn, folder, target, still_in):
                 if data:
                     active = now
                     ws.send(data)
+                    news = asking.look(data)
+                    if news:
+                        ws.send(news.encode(), 1)
             if conn in r:
                 for m in ws.read():
                     if m[:1] == b"0":
