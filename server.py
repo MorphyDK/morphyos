@@ -356,7 +356,7 @@ def port_open(host, port):
 
 now_ = lambda: int(time.time())
 R = {"node": None, "guests": [], "err": "", "at": 0, "ips": {}, "web": {}, "storage": [], "disks": [], "next": None, "log": {}, "pvepbs": [],
-     "ups": None, "nas": [], "pbs": None, "cpu": {}, "plex": None, "seen": 0, "svc": {}, "latest": "", "coming": [], "pihole": None}
+     "ups": None, "nas": [], "pbs": None, "cpu": {}, "plex": None, "seen": 0, "svc": {}, "latest": "", "coming": [], "pihole": None, "rdp": set()}
 _pbs_state = {}
 _lock = threading.RLock()
 
@@ -400,8 +400,10 @@ def do_ips(cfg, node):
         return g["id"], f"{w[0]}://{ip}{'' if (w[0], w[1]) in (('http', 80), ('https', 443)) else ':' + str(w[1])}{w[2]}"
     with ThreadPoolExecutor(max_workers=6) as pool:
         pages = dict(pool.map(web, list(R["guests"])))
+        rdp = {g["id"] for g, ok in pool.map(lambda g: (g, g["type"] != "lxc" and g["status"] == "running" and bool(ips.get(str(g["id"]))) and
+                                                        port_open(ips[str(g["id"])][0], 3389)), list(R["guests"])) if ok}
     with _lock:
-        R.update(ips=ips, web=pages)
+        R.update(ips=ips, web=pages, rdp=rdp)
 
 
 def _part(name, fn):
@@ -828,7 +830,7 @@ def build(cfg):
                            "mem": round(g["mem"] / GB, 3) if on else 0, "max": round(g["maxmem"] / GB, 3),
                            "disk": round(g["disk"] / GB, 1) if g["type"] == "lxc" and g["disk"] else None, "dmax": round(g["maxdisk"] / GB),
                            "up": g["uptime"], "keep": g["onboot"], "busy": bool(g["lock"]), "bk": last_backup(g["id"]),
-                           "h": list(R["cpu"].get(g["id"]) or []), **UP.view(g["id"]), "web": ((cfg.get("machines") or {}).get(str(g["id"])) or {}).get("url") or R["web"].get(g["id"]) if on else None})
+                           "h": list(R["cpu"].get(g["id"]) or []), **UP.view(g["id"]), "rdp": on and g["id"] in R["rdp"], "web": ((cfg.get("machines") or {}).get(str(g["id"])) or {}).get("url") or R["web"].get(g["id"]) if on else None})
         local = [s for s in R["storage"] if not s["shared"]]
         p, u, bk = R["pbs"], R["ups"], None
         if p and p.get("ok"):
@@ -845,7 +847,7 @@ def build(cfg):
                 "job": UP.job_view(), "layout": cfg.get("layout"), "hidden": (cfg.get("hidden") or []) + ([] if cfg.get("pihole_box") else ["box:pihole"]), "look": look_view(cfg), "logos": cfg.get("logos") is not False,
                 "services": [{k: v.get(k) for k in ("id", "name", "g", "url")} | dict(zip("ab", COLOURS.get(v.get("color"), COLOURS["blue"]))) |
                              {"logo": logo_for(v["name"], v.get("logo")), "on": None if v["id"] not in R["svc"] else R["svc"][v["id"]] is not None} for v in cfg.get("services") or []],
-                 "setup": pve_ready(cfg), "host": node["name"] if node else "", "err": R["err"],
+                 "setup": pve_ready(cfg), "host": node["name"] if node else "", "pveurl": cfg.get("pve_url") or "", "err": R["err"],
                 "pve": node and {"cpu": round(node["cpu"], 1), "mem": round(node["mem"], 1), "up": node["uptime"], "ver": (node["version"] or [""])[0],
                                  "disk": round(100 * sum(s["used"] for s in local) / (sum(s["total"] for s in local) or 1), 1) if local else None},
                 "guests": guests, "wrong": wrong, "bk": bk, "events": list(reversed(_h["events"][-200:])),
@@ -1554,7 +1556,7 @@ def forget(what):
         if what == "pve":
             src._conf_cache.clear()
             R["cpu"].clear()
-            R.update(node=None, guests=[], err="", ips={}, web={}, storage=[], disks=[], next=None, log={}, pvepbs=[])
+            R.update(node=None, guests=[], err="", ips={}, web={}, rdp=set(), storage=[], disks=[], next=None, log={}, pvepbs=[])
         elif what == "pbs":
             _pbs_state.clear()
             R["pbs"] = None

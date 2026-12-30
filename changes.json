@@ -1,4 +1,5 @@
 [
+ {"v": "0.15.0", "d": "2026-12-30", "t": "The screen of your virtual machines", "new": ["Screen shows the desktop of a virtual machine, such as Ubuntu or Windows, through Proxmox", "Remote Desktop, when the machine has it turned on"], "fix": ["Open its page, in the menu when you right click on an icon, works", "Windows no longer shows a terminal and updates that it can't use"]},
  {"v": "0.14.0", "d": "2026-12-30", "t": "What's new", "new": ["After an update you see what is new, right here", "About MorphyOS tells you what is in the next version before you update"], "fix": []},
  {"v": "0.13.2", "d": "2026-12-30", "t": "Your own picture works", "new": [], "fix": ["Use your own picture: your choice was lost while you looked for the file", "The same is fixed when you choose a backup file"]},
  {"v": "0.13.1", "d": "2026-12-30", "t": "The bell tells what happened", "new": ["The bell shows the last things that happened, with a dot when there is something new", "Pause the small messages for an hour, or until tomorrow", "Right click on a box to move it to the menu bar"], "fix": ["Plex can be shown in the menu bar from its own page too"]},

@@ -77,6 +77,12 @@ Every NAS is an icon on the desktop. Open it to see its drives, and click a driv
 
 ![The drives in a NAS](docs/storage.jpg)
 
+## The screen of a virtual machine
+
+A virtual machine with a desktop, such as Ubuntu or Windows, has a **Screen** button. It opens the console of Proxmox in its own window, also from a right click on the icon. Proxmox asks who you are, so log in to Proxmox once in the same browser first. MorphyOS never gets that login.
+
+If Remote Desktop is turned on in the machine, there is also a **Remote Desktop** button. It gives you a small file that opens in the Remote Desktop program on your computer.
+
 ## Updates
 
 Press **Update** on a machine, or **Update all**. A window shows how far it is, which package it works on, and what the machine says. When it is done, you see what was updated and how long it took, with a button for each machine that needs a restart. You can close the window, the update goes on.
