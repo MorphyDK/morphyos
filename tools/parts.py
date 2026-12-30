@@ -1,5 +1,5 @@
-"""The small pictures on the desktop: processor, memory, lightning bolt and safe. Made with Blender.
-    pip install bpy ; python3 parts.py cpu|ram|bolt|safe out.png HEIGHT SAMPLES"""
+"""The small pictures on the desktop: processor, memory, lightning bolt, safe, house and satellite. Made with Blender.
+    pip install bpy ; python3 parts.py cpu|ram|bolt|safe|house|satellite out.png HEIGHT SAMPLES"""
 import sys, math, random, bpy
 from mathutils import Vector
 what, out, H, SPP = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
@@ -48,7 +48,7 @@ def rrect(w, d, r, cx=0, cy=0, k=8):
     return P
 
 gold = mat("gold", (1, .68, .24), 1, .2); chip = mat("chip", (.02, .021, .025), 0, .4, bump=.2, scale=200); cap = mat("cap", (.5, .35, .2), 0, .4); sol = mat("sol", (.8, .82, .85), 1, .28); ink = mat("ink", (.42, .45, .5), 0, .6)
-random.seed(3); tilt, spin, asp = 24, 0, 1
+random.seed(3); tilt, spin, asp = 24, 0, 1    # how it is turned towards you
 if what == "cpu":
     sub = mat("sub", (.01, .115, .07), 0, .35, coat=.8, bump=.08); lid = mat("lid", (.80, .82, .86), 1, .24, bump=.05, scale=20); eng = mat("eng", (.30, .32, .36), 1, .5)
     poly(rrect(10, 10, .25), 0, .3, sub, .04)
@@ -78,6 +78,34 @@ elif what == "bolt":
     P = [(1.0, 5.2), (-2.75, -.55), (-.35, -.55), (-1.55, -5.2), (2.85, 1.15), (.35, 1.15), (2.6, 5.2)]
     poly(P, 0, .9, b, .26); c = sum(x for x, _ in P) / 7, sum(y for _, y in P) / 7
     poly([(c[0] + (x - c[0]) * .5 - .02, c[1] + (y - c[1]) * .7) for x, y in P], .86, .09, core, .04); tilt = 16; size = 11.4; asp = .66; spin = -6
+elif what == "house":
+    red = mat("red", (.42, .035, .025), 0, .55, bump=.15, scale=12); white = mat("white", (.85, .87, .9), 0, .5); roof = mat("roof", (.035, .045, .06), .2, .5, bump=.3, scale=16)
+    warm = mat("warm", (1, .55, .18), 0, .4, glow=2.2, glowcol=(1, .42, .06)); snow = mat("snow", (.62, .72, .80), 0, .7, bump=.3, scale=3); wood = mat("wood", (.09, .05, .03), 0, .6); st = mat("st", (.75, .78, .82), 1, .3)
+    cyl(0, 0, -.5, 5.4, .5, snow, .22)
+    me = bpy.data.meshes.new("h"); a, b, h, t = 3.0, 2.2, 2.7, 4.7
+    me.from_pydata([(-a, -b, 0), (a, -b, 0), (a, b, 0), (-a, b, 0), (-a, -b, h), (a, -b, h), (a, b, h), (-a, b, h), (-a, 0, t), (a, 0, t)], [], [(3, 2, 1, 0), (0, 1, 5, 4), (2, 3, 7, 6), (1, 2, 6, 9, 5), (3, 0, 4, 8, 7), (4, 5, 9, 8), (6, 7, 8, 9)])
+    o = bpy.data.objects.new("h", me); S.collection.objects.link(o); o.data.materials.append(red)
+    L = math.hypot(b + .45, (t - h) * (b + .45) / b); an = math.atan2(t - h, b)
+    for q in (-1, 1):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(0, q * (b + .45) / 2, t - (t - h) * (b + .45) / b / 2 + .12), rotation=(-q * an, 0, 0)); p = bpy.context.object; p.scale = (2 * a + .9, L + .1, .2); bpy.ops.object.transform_apply(location=False, rotation=False); fin(p, roof, .05)
+    for x in (-1.75, 1.75):
+        box(x, -b - .04, 1.0, 1.3, .12, 1.25, white, .03); box(x, -b - .09, 1.12, 1.05, .1, 1.0, warm); box(x, -b - .15, 1.12, .07, .05, 1.0, white); box(x, -b - .15, 1.58, 1.05, .05, .07, white)
+    box(0, -b - .05, 0, 1.15, .14, 2.05, white, .03); box(0, -b - .11, .06, .9, .1, 1.85, wood, .02); cyl(.3, -b - .2, .95, .06, .06, st)
+    box(a + .04, 0, 1.0, .12, 1.3, 1.25, white, .03); box(a + .09, 0, 1.12, .1, 1.05, 1.0, warm); box(-1.7, .9, 3.2, .62, .62, 1.9, wood, .05)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=1.05, location=(1.75, -.35, 5.75), segments=48, ring_count=24); d_ = bpy.context.object; d_.scale = (1, 1, .32); d_.rotation_euler = (math.radians(52), 0, math.radians(-34)); fin(d_, st); cyl(1.75, -.1, 4.3, .07, 1.2, st)
+    spin = -28; tilt = 62; size = 13.4
+elif what == "satellite":
+    foil = mat("foil", (1, .60, .16), 1, .26, bump=.7, scale=5); cell = mat("cell", (.012, .05, .24), .3, .18, coat=1); line = mat("line", (.7, .75, .82), 1, .3); st = mat("st", (.84, .86, .9), 1, .22); led = mat("led", (1, .15, .1), 0, .3, glow=6)
+    box(0, 0, -1, 1.9, 1.9, 2.4, foil, .1); cyl(0, 0, 1.4, .75, .35, st, .06)
+    for q in (-1, 1):
+        box(q * 1.35, 0, .1, .9, .16, .16, st)
+        for k in range(3):
+            x = q * (2.75 + k * 1.95); box(x, 0, .1, 1.8, 2.5, .1, st, .02); box(x, 0, .19, 1.66, 2.36, .03, cell)
+            for i in range(1, 4): box(x - .83 + i * .415, 0, .215, .03, 2.36, .012, line)
+            for i in range(1, 5): box(x, -1.18 + i * .472, .215, 1.66, .03, .012, line)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=1.35, location=(0, -1.75, .2), segments=64, ring_count=32); d_ = bpy.context.object; d_.scale = (1, .36, 1); fin(d_, st); cyl(0, -2.9, .15, .1, .1, led)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=20, radius=.05, depth=1.3, location=(0, -2.4, .2), rotation=(math.radians(90), 0, 0)); fin(bpy.context.object, st)
+    spin = 24; tilt = 40; size = 11.6; asp = 1.5
 else:
     body = mat("body", (.10, .20, .24), .55, .34, coat=.5, bump=.12, scale=40); door = mat("door", (.15, .30, .34), .6, .28, coat=.6, bump=.08, scale=40); st = mat("st", (.82, .84, .88), 1, .2); ok = mat("ok", (.1, 1, .5), 0, .3, glow=6)
     poly(rrect(9.6, 9.6, .9), 0, 2.4, body, .22); poly(rrect(7.9, 7.9, .6), 2.2, .55, door, .14)
@@ -96,7 +124,7 @@ for o in list(S.collection.objects):
     if o.type == "MESH": o.parent = piv
 piv.rotation_euler = (0, 0, math.radians(spin))
 d = size * 85 / 24
-t = math.radians(tilt); T = Vector((0, 0, .3 if what != "safe" else 1.6)); co.location = T + Vector((0, -d * math.sin(t), d * math.cos(t))); co.rotation_euler = (T - co.location).to_track_quat("-Z", "Y").to_euler()
+t = math.radians(tilt); T = Vector((0, 0, {"safe": 1.6, "house": 2.6}.get(what, .3))); co.location = T + Vector((0, -d * math.sin(t), d * math.cos(t))); co.rotation_euler = (T - co.location).to_track_quat("-Z", "Y").to_euler()
 
 def area(loc, w, h, e, col=(1, 1, 1)):
     L = bpy.data.lights.new("a", "AREA"); L.shape = "RECTANGLE"; L.size = w; L.size_y = h; L.energy = e * (.4 if what == "bolt" else 1); L.color = col

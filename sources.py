@@ -617,13 +617,16 @@ def plex_now(xml):
             title = f"{title} ({el.get('year')})"
         user, player, tc = el.find("User"), el.find("Player"), el.find("TranscodeSession")
         dur, off = _num(el.get("duration")), _num(el.get("viewOffset"))
-        how = "Direct"
+        how, ses = "Direct", el.find("Session")
+        # Plex says itself whether it sends the stream out of the house
+        away = ses.get("location") == "wan" if ses is not None and ses.get("location") else player is not None and player.get("local") == "0"
         if tc is not None and "transcode" in (tc.get("videoDecision"), tc.get("audioDecision")):
             how = "Converted"
             if tc.get("videoDecision") == "transcode" and (tc.get("transcodeHwEncoding") or tc.get("transcodeHwFullPipeline") == "1"):
                 how = "Converted by the graphics chip"
         out.append({"title": title[:200], "user": ((user.get("title") if user is not None else "") or "")[:80],
                     "player": ((player.get("title") or player.get("product") if player is not None else "") or "")[:80],
+                    "remote": away,
                     "paused": player is not None and player.get("state") == "paused", "how": how,
                     "pct": round(min(100, off / dur * 100), 1) if dur else None,
                     "left": max(0, (dur - off) // 1000) if dur else None})
