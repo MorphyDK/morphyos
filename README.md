@@ -52,18 +52,29 @@ MorphyOS needs its own small container on Proxmox. Nothing is installed on the P
 apt update && apt install -y curl && bash -c "$(curl -fsSL https://raw.githubusercontent.com/MorphyDK/morphyos/main/setup.sh)"
 ```
 
-3. Choose a password and connect Proxmox. The setup shows every step
+3. Choose a name and a password
 4. Open `http://` and the address of the container. The page helps your device to a secure connection
+5. Log in and connect Proxmox. MorphyOS shows every step, and your machines come by themselves
 
-Later, type `morphyos` in the container to update it, or to connect the backup server, the UPS, a NAS and Plex. If an update does not start, the version you had comes back by itself.
+Everything else is in the **MorphyOS menu** in the top left corner:
+
+- **Connections:** Proxmox Host, Proxmox Backup Server, a UPS and NAS boxes via SNMP, and Plex
+- **Services:** your own icons, such as a router, a website or a program in Docker. MorphyOS can tell you if one stops answering
+- **Update:** a dot shows when a new version is ready. If it does not start, the version you had comes back by itself
+
+![Services](docs/services.jpg)
+
+Locked out? Type `morphyos` in the container. The same choices are there too.
 
 ## Safety
 
-- The setup refuses a Proxmox or backup token that can do more than read
+- It refuses a Proxmox or backup token that can do more than read
 - For Plex, MorphyOS gets a key that can run one small script and nothing else (`plex.sh`). Whatever it asks for, the answer is what is playing. The token of Plex never leaves its own machine
 - The certificates of Proxmox and the backup server are remembered. If one changes, MorphyOS stops and tells you, before it sends the token
 - Your password is only ever sent over https, and five wrong tries lock the login for a minute
-- The web page has no address that changes a setting. Settings are made in the container
+- The web page can change the settings of MorphyOS itself, never anything on your machines. Connections also ask for your password again
+- Tokens and SNMP communities can be written, but never read back
+- An update from the web page always comes from this repository, and is done by a separate part of the system
 - It runs as its own user without root rights, and uses nothing but Python's standard library and openssl
 
 ## Just looking?

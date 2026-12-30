@@ -6,11 +6,13 @@ Shows your homelab as a desktop in the browser. Python standard library only, ru
   Program ............ /opt/morphyos
   Settings ........... /var/lib/morphyos   (passwords and tokens, readable only for this user)
 
-It only reads. The web page can log in, look and log out: there is no address here that changes anything on your
-machines or in the settings. Settings are made in the container with setup.sh.
+It only reads from your machines: nothing here can start, stop or change them. The web page can change MorphyOS' own
+settings, after a login. Connections (tokens and addresses) also ask for the password again, and a token or a
+community can be written, but never read back.
 """
 import argparse
 import base64
+import functools
 import hashlib
 import hmac
 import http.cookies
@@ -26,6 +28,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.request
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -151,7 +154,25 @@ def session_ok(token):
     return bool(token) and read_json("sessions.json", {}).get(_sid(token), 0) > time.time()
 
 
+_sure = {}                                   # session -> until when the password has just been given
+
+
+def sure(token):
+    return _sure.get(_sid(token), 0) > time.time()
+
+
+def make_sure(token):
+    for k in [k for k, t in _sure.items() if t < time.time()]:
+        _sure.pop(k, None)
+    _sure[_sid(token)] = time.time() + 600
+
+
+def owner(cfg):
+    return cfg.get("name") or "Home"
+
+
 def session_end(token):
+    _sure.pop(_sid(token), None)
     with _file_lock:
         s = read_json("sessions.json", {})
         if s.pop(_sid(token), None):
@@ -207,6 +228,25 @@ def look(name, gid):
     return {"name": tidy(name), "g": "box", "a": a, "b": b, "desc": ""}, None
 
 
+GLYPHS = {"play", "photo", "shield", "down", "key", "route", "heart", "grid", "bolt", "box", "disk", "term", "clock", "gear", "chat",
+          "home", "globe", "cloud", "camera", "music", "book", "game", "wifi", "code", "mail"}
+COLOURS = {"blue": ("#5b9df0", "#2450a5"), "teal": ("#43b39a", "#17695f"), "green": ("#69b56b", "#2c6a3a"), "gold": ("#f0a93b", "#b3620c"),
+           "orange": ("#ef8a4b", "#a5461a"), "red": ("#ef6461", "#a02b3c"), "pink": ("#e069b4", "#8a2c86"), "purple": ("#8d7bf0", "#4b36a8"), "grey": ("#8fa1bd", "#46566f")}
+
+
+def face(cfg, g):
+    """How a machine is shown: a guess from its name, and what you have chosen yourself on top."""
+    f = dict(look(g["name"], g["id"])[0])
+    own = (cfg.get("machines") or {}).get(str(g["id"])) or {}
+    if own.get("name"):
+        f["name"] = own["name"]
+    if own.get("g") in GLYPHS:
+        f["g"] = own["g"]
+    if own.get("color") in COLOURS:
+        f["a"], f["b"] = COLOURS[own["color"]]
+    return f
+
+
 def port_open(host, port):
     try:
         with socket.create_connection((host, port), timeout=1.5):
@@ -219,7 +259,7 @@ def port_open(host, port):
 
 now_ = lambda: int(time.time())
 R = {"node": None, "guests": [], "err": "", "at": 0, "ips": {}, "web": {}, "storage": [], "disks": [], "next": None, "log": {}, "pvepbs": [],
-     "ups": None, "nas": [], "pbs": None, "cpu": {}, "plex": None, "seen": 0}
+     "ups": None, "nas": [], "pbs": None, "cpu": {}, "plex": None, "seen": 0, "svc": {}, "latest": ""}
 _pbs_state = {}
 _lock = threading.RLock()
 
@@ -246,6 +286,7 @@ def do_pve(cfg):
 
 
 def with_node(fn):
+    @functools.wraps(fn)
     def run(cfg):
         if R["node"] and not R["err"]:
             fn(cfg, R["node"]["name"])
@@ -308,6 +349,35 @@ def do_ups(cfg):
         R["ups"] = r
         if r["ok"]:
             power_note(r)
+
+
+def do_services(cfg):
+    """Does each service answer on its address? Only a knock on the door, nothing is sent."""
+    def one(v):
+        host, port = url_host(v["url"])
+        start = time.time()
+        return v["id"], (int((time.time() - start) * 1000) if port_open(host, port) else None)
+    todo = cfg.get("services") or []
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        res = dict(pool.map(one, todo))
+    with _lock:
+        R["svc"] = res
+
+
+REPO_VERSION = "https://raw.githubusercontent.com/MorphyDK/morphyos/main/VERSION"
+
+
+def do_latest(_cfg):
+    """Is there a newer MorphyOS on GitHub? Nothing about you is sent."""
+    with urllib.request.urlopen(REPO_VERSION, timeout=15) as fh:
+        v = fh.read(40).decode("ascii", "replace").strip()
+    if re.fullmatch(r"\d+\.\d+\.\d+", v):
+        R["latest"] = v
+
+
+def newer():
+    key = lambda v: [int(x) for x in v.split(".")] if re.fullmatch(r"\d+\.\d+\.\d+", v) else [0]
+    return R["latest"] if key(R["latest"]) > key(version()) else ""
 
 
 def do_nas(cfg):
@@ -412,7 +482,7 @@ def faults(cfg):
         elif R["node"]:
             boot = R["node"]["uptime"] < 480
             for g in R["guests"]:
-                n = look(g["name"], g["id"])[0]["name"]
+                n = face(cfg, g)["name"]
                 if g["status"] == "running":
                     continue
                 if g["lock"] and "backup" in g["lock"]:
@@ -429,7 +499,7 @@ def faults(cfg):
             for g in R["guests"]:
                 f = (R["log"].get(str(g["id"])) or {}).get("fail")
                 if f and f["at"] > (last_backup(g["id"]) or 0):
-                    n = look(g["name"], g["id"])[0]["name"]
+                    n = face(cfg, g)["name"]
                     out.append((f"bk:{g['id']}", "pve", "warn", f"The backup of {n} failed", f"{n} has a new backup", f["msg"], True))
     u = R["ups"]
     if u and not u["ok"]:
@@ -453,6 +523,9 @@ def faults(cfg):
         used, total = nas_space(b)
         if _is_full(k, used, total, 92):
             out.append((k + ":full", k, "warn", f"{b['name']} is almost full", f"{b['name']} has space again", "", True))
+    for v in cfg.get("services") or []:
+        if v.get("watch") and v["id"] in R["svc"] and R["svc"][v["id"]] is None:
+            out.append(("svc:" + v["id"], "me", "bad", f"{v['name']} does not answer", f"{v['name']} answers again", v["url"], True))
     p = R["pbs"]
     if p and not p["ok"]:
         dead.add("pbs")
@@ -542,7 +615,7 @@ def watch(cfg):
                 elif g["status"] == "running" and g["uptime"]:
                     b = up - g["uptime"]
                     if k in boots and b - boots[k] > 120 and not fresh:
-                        note("up", "", look(g["name"], k)[0]["name"] + " was restarted", when=b)
+                        note("up", "", face(cfg, g)["name"] + " was restarted", when=b)
                     if k not in boots or abs(b - boots[k]) > 120:
                         boots[k] = b
             for k in [k for k in boots if k != "host" and k not in on]:
@@ -565,12 +638,12 @@ def build(cfg):
         guests = []
         for g in R["guests"]:
             on = g["status"] == "running"
-            guests.append({"id": g["id"], **look(g["name"], g["id"])[0], "type": "LXC" if g["type"] == "lxc" else "VM",
+            guests.append({"id": g["id"], **face(cfg, g), "type": "LXC" if g["type"] == "lxc" else "VM",
                            "ip": (R["ips"].get(str(g["id"])) or [""])[0], "on": on, "cpu": round(g["cpu"], 1) if on else 0,
                            "mem": round(g["mem"] / GB, 3) if on else 0, "max": round(g["maxmem"] / GB, 3),
                            "disk": round(g["disk"] / GB, 1) if g["type"] == "lxc" and g["disk"] else None, "dmax": round(g["maxdisk"] / GB),
                            "up": g["uptime"], "keep": g["onboot"], "busy": bool(g["lock"]), "bk": last_backup(g["id"]),
-                           "h": list(R["cpu"].get(g["id"]) or []), "web": R["web"].get(g["id"]) if on else None})
+                           "h": list(R["cpu"].get(g["id"]) or []), "web": ((cfg.get("machines") or {}).get(str(g["id"])) or {}).get("url") or R["web"].get(g["id"]) if on else None})
         local = [s for s in R["storage"] if not s["shared"]]
         p, u, bk = R["pbs"], R["ups"], None
         if p and p.get("ok"):
@@ -583,7 +656,10 @@ def build(cfg):
             bk["next"] = R["next"]
         rows = {r["h"]: r for r in power_rows()}
         h = now // 3600
-        data = {"version": version(), "now": now, "setup": pve_ready(cfg), "host": node["name"] if node else "", "err": R["err"],
+        data = {"version": version(), "newer": newer(), "name": owner(cfg), "now": now,
+                "services": [{k: v.get(k) for k in ("id", "name", "g", "url")} | dict(zip("ab", COLOURS.get(v.get("color"), COLOURS["blue"]))) |
+                             {"on": None if v["id"] not in R["svc"] else R["svc"][v["id"]] is not None} for v in cfg.get("services") or []],
+                 "setup": pve_ready(cfg), "host": node["name"] if node else "", "err": R["err"],
                 "pve": node and {"cpu": round(node["cpu"], 1), "mem": round(node["mem"], 1), "up": node["uptime"], "ver": (node["version"] or [""])[0],
                                  "disk": round(100 * sum(s["used"] for s in local) / (sum(s["total"] for s in local) or 1), 1) if local else None},
                 "guests": guests, "wrong": wrong, "bk": bk, "events": list(reversed(_h["events"][-200:])),
@@ -611,7 +687,19 @@ def plex_view(cfg):
     return {"id": gid, "now": R["plex"]["now"] if fresh else None, "wait": not fresh} if gid else None
 
 
+_wake = {}
+
+
+def kick(*names):
+    """Read again now, e.g. because a connection was just made."""
+    for n in names or list(_wake):
+        if n in _wake:
+            _wake[n].set()
+
+
 def every(sec, fn, first=0):
+    wake = _wake.setdefault(fn.__name__, threading.Event())
+
     def loop():
         time.sleep(first)
         while True:
@@ -620,13 +708,14 @@ def every(sec, fn, first=0):
                 fn(config())
             except Exception as exc:         # noqa: BLE001 - one part that fails must never stop the others
                 print(f"{fn.__name__}: {exc!r}", file=sys.stderr, flush=True)
-            time.sleep(max(1, sec - (time.time() - start)))
+            wake.wait(max(1, sec - (time.time() - start)))
+            wake.clear()
     threading.Thread(target=loop, daemon=True).start()
 
 
 def start_readings():
     for sec, fn, first in ((10, do_pve, 0), (10, do_ups, 0), (60, do_nas, 0), (60, do_pbs, 0), (5, build, 1),
-                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (3, do_plex, 2)):
+                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (3, do_plex, 2), (30, do_services, 1), (21600, do_latest, 20)):
         every(sec, fn, first)
 
 
@@ -795,6 +884,14 @@ class Web(Base):
         if path in FILES:
             with open(APP + path, "rb") as fh:
                 return self.send(fh.read(), FILES[path], keep="max-age=604800")
+        if path == "/api/hello":             # the only thing told before the login: whose desktop this is
+            return self.json({"name": owner(config())})
+        if path == "/api/setup":
+            if not session_ok(self.token()):
+                return self.json({"error": "You need to log in"}, 401)
+            c = config()
+            return self.json({"connections": connections(), "services": c.get("services") or [], "machines": c.get("machines") or {}, "name": c.get("name") or "",
+                              "sure": sure(self.token()), "colors": {k: list(v) for k, v in COLOURS.items()}})
         if path == "/api/state":
             if not session_ok(self.token()):
                 return self.json({"error": "You need to log in"}, 401)
@@ -811,22 +908,88 @@ class Web(Base):
         if self.path == "/api/logout":
             session_end(self.token())
             return self.json({"ok": True}, extra=[("Set-Cookie", f"{COOKIE}=; Max-Age=0; {flags}")])
-        if self.path != "/api/login":
-            return self.json({"error": "Not found"}, 404)
         try:
-            pw = json.loads(self.rfile.read(int(size)))["password"]
-        except (ValueError, KeyError, TypeError):
+            body = json.loads(self.rfile.read(int(size)) or b"{}")
+            assert isinstance(body, dict)
+        except (ValueError, AssertionError):
             return self.json({"error": "Rejected"}, 400)
+        if self.path == "/api/login":
+            if self.password(body.get("password")):
+                self.json({"ok": True}, extra=[("Set-Cookie", f"{COOKIE}={session_new()}; Max-Age={SESSION}; {flags}")])
+            return
+        if not session_ok(self.token()):
+            return self.json({"error": "You need to log in"}, 401)
+        try:
+            self.change(self.path.removeprefix("/api/"), body, flags)
+        except No as exc:
+            self.json({"error": str(exc)}, 400)
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+            print(f"{self.path}: {exc!r}", file=sys.stderr, flush=True)
+            self.json({"error": "That did not work. Try again"}, 500)
+
+    def password(self, pw):
+        """Checks a password and answers itself when it is wrong."""
         ip, stored = self.client_address[0], config().get("password_hash")
         if not stored:
-            return self.json({"error": "No password yet. Run setup.sh in the container"}, 403)
-        if not login_attempt(ip):
-            return self.json({"error": "Too many attempts. Wait a minute"}, 429)
-        if not isinstance(pw, str) or not check_password(pw, stored):
+            self.json({"error": "No password yet. Type morphyos in the container"}, 403)
+        elif not login_attempt(ip):
+            self.json({"error": "Too many attempts. Wait a minute"}, 429)
+        elif not isinstance(pw, str) or len(pw) > 200 or not check_password(pw, stored):
             time.sleep(.8)
-            return self.json({"error": "Wrong password"}, 403)
-        login_ok(ip)
-        self.json({"ok": True}, extra=[("Set-Cookie", f"{COOKIE}={session_new()}; Max-Age={SESSION}; {flags}")])
+            self.json({"error": "Wrong password"}, 403)
+        else:
+            login_ok(ip)
+            return True
+        return False
+
+    def change(self, what, a, flags):
+        """MorphyOS' own settings. Nothing in here can reach into a machine."""
+        part, _, kind = what.partition("/")
+        if what == "sure":
+            if self.password(a.get("password")):
+                make_sure(self.token())
+                self.json({"ok": True})
+            return
+        if part in ("connect", "disconnect", "plexline") and not sure(self.token()):
+            return self.json({"error": "Confirm with your password", "sure": False}, 403)
+        if part == "connect" and kind in CONNECT:
+            if not _connecting.acquire(blocking=False):
+                raise No("Another connection is being tested. Wait a moment")
+            try:
+                msg = CONNECT[kind](a)
+            finally:
+                _connecting.release()
+            kick()
+            return self.json({"ok": True, "text": msg})
+        if what == "disconnect":
+            disconnect(str(a.get("what") or ""))
+            kick()
+            return self.json({"ok": True})
+        if what == "plexline":
+            return self.json({"line": plex_line(address(a.get("address"), 22)[0])})
+        if what == "service":
+            save_service(a)
+            kick("do_services")
+        elif what == "service/delete":
+            change_config(lambda c: c.update(services=[v for v in c.get("services") or [] if v["id"] != a.get("id")]))
+        elif what == "machine":
+            save_machine(a)
+        elif what == "name":
+            name = clean_name(a.get("name"))
+            if not name:
+                raise No("Write a name")
+            change_config(lambda c: c.update(name=name))
+        elif what == "password":
+            if not self.password(a.get("old")):
+                return None
+            set_password(a.get("new"))
+            return self.json({"ok": True}, extra=[("Set-Cookie", f"{COOKIE}={session_new()}; Max-Age={SESSION}; {flags}")])
+        elif what == "update":
+            ask_update()
+        else:
+            return self.json({"error": "Not found"}, 404)
+        build(config())
+        return self.json({"ok": True})
 
 
 class Welcome(Base):
@@ -877,72 +1040,78 @@ def serve(bind, http_port, https_port):
     srv.serve_forever()
 
 
-# ---------------------------------------------------------------- used by setup.sh (answers come in on stdin, never on the command line)
+# ---------------------------------------------------------------- connecting things (used by the web page and by setup.sh)
+# Everything is tried first. Only what works is saved. A token that can do more than read is refused.
 
-def ask_lines(n):
-    return [sys.stdin.readline().strip() for _ in range(n)]
+class No(Exception):
+    """What went wrong, in words for the person who is setting it up."""
 
 
-def cli_password():
-    pw = sys.stdin.readline().rstrip("\n")
-    if len(pw) < 10:
-        sys.exit("The password must be at least 10 characters")
-    change_config(lambda c: c.update(password_hash=hash_password(pw)))
-    write_json("sessions.json", {})          # everyone must log in again
-    print("Password saved")
+_connecting = threading.Lock()
 
 
 def address(text, port):
-    m = re.fullmatch(r"(?:https?://)?([A-Za-z0-9.\-]{1,253})(?::(\d{1,5}))?/?.*", text)
-    if not m:
-        sys.exit("That does not look like an address, e.g. 192.168.1.10")
+    m = re.fullmatch(r"(?:https?://)?([A-Za-z0-9.\-]{1,253})(?::(\d{1,5}))?(?:/.*)?", str(text or "").strip())
+    if not m or not 0 < int(m.group(2) or port) < 65536:
+        raise No("That does not look like an address. Write it like 192.168.1.10")
     return m.group(1), int(m.group(2) or port)
 
 
-def cli_pve():
-    where, token, secret = ask_lines(3)
-    host, port = address(where, 8006)
-    if not re.fullmatch(r"[^@\s!]+@[^@\s!]+![A-Za-z0-9_\-.]+", token):
-        sys.exit("The token ID must look like this: root@pam!morphyos")
-    if not re.fullmatch(r"[0-9a-fA-F\-]{36}", secret):
-        sys.exit("The secret must be 36 characters, like 1a2b3c4d-....")
+def token_ok(token):
+    if not re.fullmatch(r"[^@\s!:=]{1,64}@[A-Za-z0-9_.\-]{1,32}![A-Za-z0-9_.\-]{1,64}", token):
+        raise No("The token ID must look like this: root@pam!morphyos")
+
+
+def secret_ok(secret):
+    if not re.fullmatch(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", secret):
+        raise No("The secret is not complete. It is 36 characters, like 1a2b3c4d-1111-2222-3333-444455556666")
+
+
+def connect_pve(a):
+    host, port = address(a.get("address"), 8006)
+    token, secret = str(a.get("token") or "").strip(), str(a.get("secret") or "").strip()
+    token_ok(token)
+    secret_ok(secret)
     url = f"https://{host}:{port}"
     try:
         c = {"pve_url": url, "pve_token_id": token, "pve_token_secret": secret, "pve_fingerprint": src.fetch_fingerprint(url)}
-        node, guests = src.pve_machines(c)
         rights = {p for d in (src.pve_get(c, "/access/permissions") or {}).values() if isinstance(d, dict) for p in d}
+        more = sorted(p for p in rights if not p.endswith(".Audit"))
+        if more:
+            raise No("This token can do more than read (" + ", ".join(more[:4]) + "). Give it only the role PVEAuditor, and keep Privilege Separation on")
+        if not rights:
+            raise No("The token works, but it can't see anything yet. Do step 2: role PVEAuditor on path /")
+        node, guests = src.pve_machines(c)
     except src.PveError as exc:
-        sys.exit(str(exc))
+        raise No(str(exc)) from None
     except (OSError, IndexError, KeyError) as exc:
-        sys.exit(f"No answer from {url} ({exc})")
-    more = sorted(p for p in rights if not p.endswith((".Audit", ".GuestAgent.Audit")))
-    if more:
-        sys.exit("This token can do more than read (" + ", ".join(more[:4]) + ").\nGive it only the role PVEAuditor, and keep Privilege Separation on")
-    if not guests:
-        sys.exit("The token works, but it can't see any machines yet. Do step 2: role PVEAuditor on path /")
+        raise No(f"No answer from {url} ({exc})") from None
+    forget("pve")
     change_config(lambda x: x.update(c, pve_node=node["name"]))
-    print(f"Connected to {node['name']}: {len(guests)} machines. The token can only read")
+    return f"Connected to {node['name']}: {len(guests)} machine{'s' if len(guests) != 1 else ''}. The token can only read"
 
 
-def cli_pbs():
-    where, token, secret = ask_lines(3)
-    host, port = address(where, 8007)
+def connect_pbs(a):
+    host, port = address(a.get("address"), 8007)
+    token, secret = str(a.get("token") or "").strip(), str(a.get("secret") or "").strip()
+    token_ok(token)
+    secret_ok(secret)
     try:
         c = {"host": host, "port": port, "token": token, "secret": secret, "fp": src.fetch_fingerprint(f"https://{host}:{port}")}
-        perms = src.pbs_get(c, "/access/permissions") or {}
-        have = {p for d in perms.values() if isinstance(d, dict) for p in d}
+        have = {p for d in (src.pbs_get(c, "/access/permissions") or {}).values() if isinstance(d, dict) for p in d}
         if "Datastore.Audit" not in have:
-            sys.exit("The token works, but it has no access yet. Do step 2: role Audit on path /")
+            raise No("The token works, but it has no access yet. Do step 2: role Audit on path /")
         more = sorted(p for p in have if not p.endswith(".Audit"))
         if more:
-            sys.exit("This token can do more than read (" + ", ".join(more[:4]) + "). Give it only the role Audit")
+            raise No("This token can do more than read (" + ", ".join(more[:4]) + "). Give it only the role Audit")
         r = src.pbs_read(c, {})
     except src.PbsError as exc:
-        sys.exit(str(exc))
+        raise No(str(exc)) from None
     except OSError as exc:
-        sys.exit(f"No answer from {host}:{port} ({exc})")
+        raise No(f"No answer from {host}:{port} ({exc})") from None
+    forget("pbs")
     change_config(lambda x: x.update(pbs=c))
-    print(f"Connected: {sum(s.get('ok', 0) for s in r['stores'])} verified backups in {len(r['stores'])} store(s). The token can only read")
+    return f"Connected: {sum(s.get('ok', 0) for s in r['stores'])} verified backups in {len(r['stores'])} store{'s' if len(r['stores']) != 1 else ''}. The token can only read"
 
 
 def _find_snmp(read, host, port, community):
@@ -952,58 +1121,195 @@ def _find_snmp(read, host, port, community):
             return ver, read(host, port, community, ver)
         except (OSError, LookupError, ValueError, IndexError) as exc:
             err = exc
-    sys.exit(f"No answer from {host} ({err})")
+    raise No(f"No answer from {host}. Is SNMP turned on, and is the community right? ({err})")
 
 
-def cli_ups():
-    where, community = ask_lines(2)
-    host, port = address(where, 161)
-    ver, r = _find_snmp(src.ups_read, host, port, community or "public")
+def _community(a):
+    c = str(a.get("community") or "public").strip()
+    if not re.fullmatch(r"[\x21-\x7e]{1,64}", c):
+        raise No("The community can only have ordinary letters, numbers and signs")
+    return c
+
+
+def connect_ups(a):
+    host, port = address(a.get("address"), 161)
+    com = _community(a)
+    ver, r = _find_snmp(src.ups_read, host, port, com)
     if r["charge"] is None and r["minutes"] is None:
-        sys.exit("It answers, but it does not look like a UPS")
-    change_config(lambda x: x.update(ups={"host": host, "port": port, "community": community or "public", "ver": ver}))
-    print(f"Connected: {r['maker']} {r['model']}, {r['charge']}% charged")
+        raise No("It answers, but it does not look like a UPS")
+    change_config(lambda x: x.update(ups={"host": host, "port": port, "community": com, "ver": ver}))
+    return f"Connected: {r['maker']} {r['model']}, {r['charge']}% charged"
 
 
-def cli_nas():
-    where, name, community, always, web = ask_lines(5)
-    host, port = address(where, 161)
-    ver, r = _find_snmp(src.nas_read, host, port, community or "public")
-    name = re.sub(r"[^\w .+#()-]", "", name)[:30] or host
-    box = {"name": name, "host": host, "port": port, "community": community or "public", "ver": ver, "always": always == "yes",
+def clean_name(text, most=30):
+    return re.sub(r"\s+", " ", re.sub(r"[^\w .+#()&'’-]", "", str(text or ""))).strip()[:most]
+
+
+def connect_nas(a):
+    host, port = address(a.get("address"), 161)
+    name, com, web = clean_name(a.get("name")) or host, _community(a), str(a.get("web") or "").strip()
+    ver, r = _find_snmp(src.nas_read, host, port, com)
+    box = {"name": name, "host": host, "port": port, "community": com, "ver": ver, "always": a.get("always") in (True, "yes"),
            "web": int(web) if re.fullmatch(r"[1-9]\d{0,4}", web) and int(web) < 65536 else 0}
-    change_config(lambda x: x.update(nas=[b for b in x.get("nas") or [] if b["name"] != name and (b["host"], b["port"]) != (host, port)] + [box]))
-    print(f"Connected: {name}, {r['model']}")
+    change_config(lambda x: x.update(nas=([b for b in x.get("nas") or [] if b["name"] != name and (b["host"], b["port"]) != (host, port)] + [box])[-8:]))
+    return f"Connected: {name}, {r['model']}"
 
 
-def cli_plex_key():
-    """Makes the key the first time, and prints the part that is no secret."""
+def plex_key():
+    """Makes the key the first time, and gives the part that is no secret."""
     if not os.path.exists(at("plex_key")):
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "morphyos-plex", "-f", at("plex_key")], check=True, timeout=30)
     with open(at("plex_key.pub"), encoding="utf-8") as fh:
-        print(fh.read().strip())
+        return fh.read().strip()
 
 
-def cli_plex():
-    host, _ = address(ask_lines(1)[0], 22)
+def plex_line(host):
+    """The line to paste on the Plex machine. It must know which address MorphyOS comes from."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:      # sends nothing: only asks which way it would go
+            sock.connect((host, 22))
+            me = sock.getsockname()[0]
+    except OSError:
+        raise No(f"{host} was not found") from None
+    return f'bash -c "$(curl -fsSL https://raw.githubusercontent.com/MorphyDK/morphyos/main/plex.sh)" _ {me} \'{plex_key()}\''
+
+
+def connect_plex(a):
+    host, _ = address(a.get("address"), 22)
+    plex_key()
     if os.path.exists(at("plex_known")):
         os.unlink(at("plex_known"))          # connecting again on purpose: remember the machine again
     try:
         now = src.plex_ask(host, at("plex_key"), at("plex_known"), first=True)
     except OSError as exc:
-        sys.exit(str(exc))
+        raise No(str(exc)) from None
     change_config(lambda c: c.update(plex=host))
-    print(f"Connected to Plex: {len(now)} watching now")
+    return f"Connected to Plex: {len(now)} watching now"
 
 
-def cli_remove(what):
+CONNECT = {"pve": connect_pve, "pbs": connect_pbs, "ups": connect_ups, "nas": connect_nas, "plex": connect_plex}
+
+
+def forget(what):
+    """Nothing old may be left on the desktop from something that is no longer connected."""
+    with _lock:
+        if what == "pve":
+            src._conf_cache.clear()
+            R["cpu"].clear()
+            R.update(node=None, guests=[], err="", ips={}, web={}, storage=[], disks=[], next=None, log={}, pvepbs=[])
+        elif what == "pbs":
+            _pbs_state.clear()
+            R["pbs"] = None
+        elif what in ("ups", "plex"):
+            R[what] = None
+            _plex_at["t"] = 0
+
+
+def disconnect(what):
     def go(c):
-        if what in ("ups", "pbs", "plex"):
+        if what == "pve":
+            for k in ("pve_url", "pve_token_id", "pve_token_secret", "pve_fingerprint", "pve_node"):
+                c.pop(k, None)
+        elif what in ("pbs", "ups", "plex"):
             c.pop(what, None)
         else:
             c["nas"] = [b for b in c.get("nas") or [] if b["name"] != what]
     change_config(go)
-    print("Removed")
+    forget(what)
+
+
+def connections():
+    """What is connected, for the web page. No secrets: they can be written, never read."""
+    c = config()
+    return {"pve": {"at": c["pve_url"].removeprefix("https://"), "token": c["pve_token_id"]} if pve_ready(c) else None,
+            "pbs": {"at": f"{c['pbs']['host']}:{c['pbs']['port']}", "token": c["pbs"]["token"]} if c.get("pbs") else None,
+            "ups": {"at": c["ups"]["host"]} if c.get("ups") else None, "plex": {"at": c["plex"]} if c.get("plex") else None,
+            "nas": [{"name": b["name"], "at": b["host"], "always": bool(b.get("always")), "web": b.get("web") or ""} for b in c.get("nas") or []]}
+
+
+# ---------------------------------------------------------------- services and looks (your own choices)
+
+def url_ok(text, empty=False):
+    u = str(text or "").strip()
+    if not u and empty:
+        return ""
+    if u and "://" not in u:
+        u = "http://" + u
+    if not re.fullmatch(r"https?://[A-Za-z0-9.\-]{1,253}(:\d{1,5})?([/?#][\x21-\x7e]{0,300})?", u) or re.search(r"[\"'<>\\`]", u) or not 0 < url_host(u)[1] < 65536:
+        raise No("That does not look like a web address. Write it like http://192.168.1.20:8080")
+    return u
+
+
+def url_host(u):
+    m = re.match(r"(https?)://([^/:?#]+)(?::(\d+))?", u)
+    return m.group(2), int(m.group(3) or (443 if m.group(1) == "https" else 80))
+
+
+def save_service(a):
+    v = {"id": str(a.get("id") or ""), "name": clean_name(a.get("name")), "url": url_ok(a.get("url")), "watch": a.get("watch") is True,
+         "g": a.get("g") if a.get("g") in GLYPHS else "globe", "color": a.get("color") if a.get("color") in COLOURS else "blue"}
+    if not v["name"]:
+        raise No("Give it a name")
+    def go(c):
+        lst = c.setdefault("services", [])
+        for i, o in enumerate(lst):
+            if o["id"] == v["id"]:
+                lst[i] = v
+                return
+        if len(lst) >= 60:
+            raise No("There is room for 60 services")
+        v["id"] = secrets.token_hex(4)
+        lst.append(v)
+    change_config(go)
+
+
+def save_machine(a):
+    gid = str(a.get("id") or "")
+    if not re.fullmatch(r"\d{1,9}", gid):
+        raise No("Unknown machine")
+    own = {"name": clean_name(a.get("name")), "g": a.get("g") if a.get("g") in GLYPHS else "", "color": a.get("color") if a.get("color") in COLOURS else "", "url": url_ok(a.get("url"), True)}
+    own = {k: x for k, x in own.items() if x}
+    def go(c):
+        m = c.setdefault("machines", {})
+        m.pop(gid, None)
+        if own:
+            m[gid] = own
+    change_config(go)
+
+
+def set_password(pw):
+    if not isinstance(pw, str) or not 10 <= len(pw) <= 200:
+        raise No("The password must be at least 10 characters")
+    change_config(lambda c: c.update(password_hash=hash_password(pw)))
+    write_json("sessions.json", {})          # everyone must log in again
+
+
+def ask_update():
+    """Only leaves a note. The update itself is done by a separate part of the system, always from the same place on GitHub."""
+    if not os.path.exists("/etc/systemd/system/morphyos-update.path"):
+        raise No("Type morphyos in the container once and choose 1. After that you can update from here")
+    write_json("update-request", {})
+
+
+# ---------------------------------------------------------------- used by setup.sh (answers come in on stdin, never on the command line)
+
+def ask_lines(n):
+    return [sys.stdin.readline().strip() for _ in range(n)]
+
+
+def cli_connect(what, *names):
+    print(CONNECT[what](dict(zip(names, ask_lines(len(names))))))
+
+
+def cli_password():
+    set_password(sys.stdin.readline().rstrip("\n"))
+    print("Password saved")
+
+
+def cli_name():
+    name = clean_name(ask_lines(1)[0])
+    if name:
+        change_config(lambda c: c.update(name=name))
 
 
 def cli_show():
@@ -1024,7 +1330,7 @@ def cli_show():
 
 def main():
     ap = argparse.ArgumentParser(description="MorphyOS")
-    for name in ("password", "pve", "pbs", "ups", "nas", "plex", "plex_key", "show"):
+    for name in ("password", "name", "pve", "pbs", "ups", "nas", "plex", "plex_key", "show"):
         ap.add_argument("--" + name.replace("_", "-"), action="store_true")
     ap.add_argument("--remove", metavar="NAME")
     ap.add_argument("--ports", nargs=2, type=int, metavar=("HTTP", "HTTPS"))
@@ -1032,12 +1338,21 @@ def main():
     a = ap.parse_args()
     os.umask(0o077)
     if a.remove:
-        return cli_remove(a.remove)
+        return disconnect(a.remove)
     if a.ports:
         return change_config(lambda c: c.update(http_port=a.ports[0], https_port=a.ports[1]))
-    for name in ("password", "pve", "pbs", "ups", "nas", "plex", "plex_key", "show"):
-        if getattr(a, name):
-            return globals()["cli_" + name]()
+    try:
+        for name, args in {"pve": ("address", "token", "secret"), "pbs": ("address", "token", "secret"), "ups": ("address", "community"),
+                           "nas": ("address", "name", "community", "always", "web"), "plex": ("address",)}.items():
+            if getattr(a, name):
+                return cli_connect(name, *args)
+        for name in ("password", "name", "show"):
+            if getattr(a, name):
+                return globals()["cli_" + name]()
+        if a.plex_key:
+            return print(plex_key())
+    except No as exc:
+        sys.exit(str(exc))
     c = config()
     serve(a.bind, c.get("http_port", 80), c.get("https_port") or 443)
 

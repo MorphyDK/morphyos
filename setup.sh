@@ -62,8 +62,32 @@ ReadWritePaths=$STATE
 [Install]
 WantedBy=multi-user.target
 EOF
+  # Update from the web page: MorphyOS itself may not touch its own program. It leaves a note, and this part,
+  # which belongs to root, then runs the same update as choice 1 in the menu. The note says nothing but "please".
+  cat > /etc/systemd/system/morphyos-update.service <<EOF
+[Unit]
+Description=MorphyOS - update
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/rm -f $STATE/update-request
+ExecStart=$APP/setup.sh --update
+StandardOutput=truncate:/var/log/morphyos-update.log
+StandardError=inherit
+EOF
+  cat > /etc/systemd/system/morphyos-update.path <<EOF
+[Unit]
+Description=MorphyOS - update asked for from the web page
+
+[Path]
+PathExists=$STATE/update-request
+
+[Install]
+WantedBy=multi-user.target
+EOF
   systemctl daemon-reload
   systemctl enable morphyos >/dev/null 2>&1
+  systemctl enable --now morphyos-update.path >/dev/null 2>&1
 }
 
 healthy(){
@@ -127,10 +151,15 @@ do_install(){
     err "It did not start. See why with:  journalctl -u morphyos -n 30"; return 1
   fi
 
-  if ! mos --show | grep -q "Password *saved"; then do_password; fi
-  if ! mos --show | grep -q "https://"; then yesno "Connect to Proxmox now?" && do_pve; fi
+  [[ -z "${AUTO:-}" ]] || return 0
+  if ! mos --show | grep -q "Password *saved"; then
+    step "Whose desktop is it?"
+    ask "Name on the lock screen" "Home" | mos --name
+    do_password
+  fi
   echo -e "\n   ${G}${B}Done!${N} Open ${C}http://$(address)${N} on your computer or phone."
-  say "${D}Next time, type ${N}${C}morphyos${N}${D} in this container to get the menu.${N}"
+  mos --show | grep -q "https://" || say "Log in there, and MorphyOS shows you how to connect Proxmox."
+  say "${D}You can do everything from the MorphyOS menu in the browser. If you get locked out, type ${N}${C}morphyos${N}${D} here.${N}"
 }
 
 # ------------------------------------------------------------------ 2) Proxmox
@@ -268,6 +297,10 @@ do_remove(){
 }
 
 # ------------------------------------------------------------------ menu
+
+if [[ "${1:-}" == "--update" ]]; then AUTO=1; installed || exit 1; do_install; exit $?; fi
+# updated from a version that could not update from the web page yet: add that part now
+installed && [[ ! -f /etc/systemd/system/morphyos-update.path ]] && unit
 
 if ! installed; then
   clear 2>/dev/null || true
