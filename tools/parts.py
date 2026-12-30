@@ -80,8 +80,7 @@ elif what == "bolt":
     poly([(c[0] + (x - c[0]) * .5 - .02, c[1] + (y - c[1]) * .7) for x, y in P], .86, .09, core, .04); tilt = 16; size = 11.4; asp = .66; spin = -6
 elif what == "house":
     red = mat("red", (.42, .035, .025), 0, .55, bump=.15, scale=12); white = mat("white", (.85, .87, .9), 0, .5); roof = mat("roof", (.035, .045, .06), .2, .5, bump=.3, scale=16)
-    warm = mat("warm", (1, .55, .18), 0, .4, glow=2.2, glowcol=(1, .42, .06)); snow = mat("snow", (.62, .72, .80), 0, .7, bump=.3, scale=3); wood = mat("wood", (.09, .05, .03), 0, .6); st = mat("st", (.75, .78, .82), 1, .3)
-    cyl(0, 0, -.5, 5.4, .5, snow, .22)
+    warm = mat("warm", (1, .55, .18), 0, .4, glow=2.2, glowcol=(1, .42, .06)); wood = mat("wood", (.09, .05, .03), 0, .6); st = mat("st", (.75, .78, .82), 1, .3)
     me = bpy.data.meshes.new("h"); a, b, h, t = 3.0, 2.2, 2.7, 4.7
     me.from_pydata([(-a, -b, 0), (a, -b, 0), (a, b, 0), (-a, b, 0), (-a, -b, h), (a, -b, h), (a, b, h), (-a, b, h), (-a, 0, t), (a, 0, t)], [], [(3, 2, 1, 0), (0, 1, 5, 4), (2, 3, 7, 6), (1, 2, 6, 9, 5), (3, 0, 4, 8, 7), (4, 5, 9, 8), (6, 7, 8, 9)])
     o = bpy.data.objects.new("h", me); S.collection.objects.link(o); o.data.materials.append(red)
