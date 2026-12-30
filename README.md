@@ -92,6 +92,8 @@ It takes a token of its own, because the first one can only read. Press Screen t
 
 An open screen is like sitting in front of the machine. If you leave Windows or Ubuntu unlocked, it is also unlocked here, so lock it when you are done.
 
+You can also open it from the Terminal: `screens` shows the machines that have a screen, and `screen windows11` opens one.
+
 Right click on the icon to open the screen in Proxmox instead, or to get a file for Remote Desktop when the machine has it turned on.
 
 ## Updates
@@ -126,7 +128,7 @@ Everything else is in the **MorphyOS menu** in the top left corner:
   - **Plex connection:** who is watching
 - **Services:** your own icons, such as a router, a website or a program in Docker. Add and manage them here, and remove what you don't want on the desktop. MorphyOS can tell you if one stops answering
 - **Updates for your machines:** how many are waiting, update one or all, and restart. You turn it on yourself, with one line that is the same for every Debian or Ubuntu machine. Plex waits while somebody watches
-- **Terminal:** `status`, `update plex` and more. Type `ssh plex` and you are logged in to the machine, right there in the window
+- **Terminal:** `status`, `update plex` and more. Type `ssh plex` and you are logged in to the machine, right there in the window. Type `screens` to see which virtual machines have a screen, and `screen windows11` to open one
 - **Update MorphyOS:** a dot shows when a new version is ready. **About MorphyOS** tells you what is in it, and after the update you see what is new. If it does not start, the version you had comes back by itself
 
 ![Connections in the MorphyOS menu](docs/menu.jpg)
