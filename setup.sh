@@ -133,19 +133,18 @@ do_install(){
 # The second half, run by the new version from the folder it was downloaded to
 do_files(){
   local x="$1" new f
-  for f in server.py sources.py updates.py shell.py screen.py backup.py changes.json index.html welcome.html setup.sh VERSION icon.png wallpapers fonts lib; do
+  for f in VERSION setup.sh app/{server,sources,updates,shell,screen,backup}.py app/changes.json app/web/{index,welcome}.html app/web/{fonts,lib,pictures,wallpapers}; do
     [[ -e "$x/$f" ]] || { err "The download is incomplete ($f is missing)"; return 1; }
   done
-  python3 -m py_compile "$x"/*.py || { err "The download is damaged. Try again"; return 1; }
+  python3 -m py_compile "$x"/app/*.py || { err "The download is damaged. Try again"; return 1; }
   ok "version $(cat "$x/VERSION")"
 
   step "Install"
   id morphyos >/dev/null 2>&1 || useradd --system --home-dir "$STATE" --no-create-home --shell /usr/sbin/nologin morphyos
   install -d -m 0700 -o morphyos -g morphyos "$STATE"
   new="$APP.new"; rm -rf "$new"; install -d -m 0755 "$new"
-  for f in "$x"/*; do                  # everything except the parts that are only for GitHub
-    case "${f##*/}" in docs|tools|machines|README.md|__pycache__) ;; *) cp -r "$f" "$new/" ;; esac
-  done
+  cp -r "$x"/app/. "$x/VERSION" "$x/setup.sh" "$new/"     # only what it needs to run. The rest is for GitHub
+  rm -rf "$new/__pycache__"
   chown -R root:root "$new"; chmod -R u=rwX,go=rX "$new"; chmod 0755 "$new/setup.sh"
   rm -rf "$APP.old"; [[ -d "$APP" ]] && mv "$APP" "$APP.old"
   mv "$new" "$APP"

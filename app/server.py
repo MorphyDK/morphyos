@@ -42,6 +42,7 @@ import sources as src
 from updates import Trouble, Updates
 
 APP = os.path.dirname(os.path.abspath(__file__))
+WEB = os.path.join(APP, "web")               # everything the browser gets
 STATE = os.environ.get("MORPHYOS_STATE", "/var/lib/morphyos")
 COOKIE = "morphyos"
 SESSION = 30 * 86400
@@ -49,11 +50,10 @@ KEEP_DAYS, KEEP_MAX = 30, 1000             # history
 
 
 def version():
-    try:
-        with open(os.path.join(APP, "VERSION"), encoding="utf-8") as fh:
+    for folder in (APP, os.path.dirname(APP)):           # installed, or straight from a copy of the repository
+        with contextlib.suppress(OSError), open(os.path.join(folder, "VERSION"), encoding="utf-8") as fh:
             return fh.read().strip()
-    except OSError:
-        return "?"
+    return "?"
 
 
 # ---------------------------------------------------------------- files
@@ -1005,7 +1005,7 @@ _html = {}
 
 def desktop():
     """The page, with a fingerprint of its own script: a browser runs that script and nothing else."""
-    path = os.path.join(APP, "index.html")
+    path = os.path.join(WEB, "index.html")
     stamp = os.stat(path).st_mtime_ns
     if _html.get("stamp") != stamp:
         with open(path, encoding="utf-8") as fh:
@@ -1077,7 +1077,7 @@ class Web(Base):
         if path == "/manifest.json":
             return self.send(MANIFEST, "application/manifest+json", keep="max-age=3600")
         if path in FILES:
-            with open(APP + path, "rb") as fh:
+            with open(WEB + path, "rb") as fh:
                 return self.send(fh.read(), FILES[path], keep="max-age=604800")
         if path == "/wallpapers/own.jpg":    # your own picture may be private: only after the login, unless you have said otherwise
             v = look_view(config())
@@ -1353,7 +1353,7 @@ class Welcome(Base):
         m = re.fullmatch(r"([A-Za-z0-9.\-]{1,253})(:\d{1,5})?", self.headers.get("Host", ""))
         name, port = m.group(1) if m else self.connection.getsockname()[0], int(config().get("https_port") or 443)
         url = f"https://{name}{'' if port == 443 else f':{port}'}/"
-        with open(os.path.join(APP, "welcome.html"), encoding="utf-8") as fh:
+        with open(os.path.join(WEB, "welcome.html"), encoding="utf-8") as fh:
             page = fh.read()
         why = "" if TLS["ctx"] else "MorphyOS is still starting. " + TLS["error"]
         page = page.replace("{{URL}}", url).replace("{{WAIT}}", re.sub(r"[<>&\"]", "", why))

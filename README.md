@@ -252,18 +252,32 @@ You never need the words for the update and restart buttons, or to paste the lin
 - The certificates of Proxmox and the backup server are remembered. If one changes, MorphyOS stops and tells you, before it sends the token
 - Your password is only ever sent over https, and five wrong tries lock the login for a minute
 - The web page can change the settings of MorphyOS itself. Connections, setting up updates and opening a terminal also ask for your password again
-- **The terminal** runs the ordinary `ssh`. The machine itself asks who you are, and MorphyOS never saves or logs what you type. It only opens to machines that Proxmox knows, never to the Proxmox host, and every login is in the history. The optional terminal key is locked with your own words, which are asked for every time (`shell.sh`)
+- **The terminal** runs the ordinary `ssh`. The machine itself asks who you are, and MorphyOS never saves or logs what you type. It only opens to machines that Proxmox knows, never to the Proxmox host, and every login is in the history. The optional terminal key is locked with your own words, which are asked for every time (`machines/shell.sh`)
 - Real logos are fetched from GitHub by MorphyOS, never by your browser. GitHub can then see which logos your address asks for, but nothing else. Turn them off in Settings if you don't want that
 - Tokens and SNMP communities can be written, but never read back
 - For updates, a machine gets one script that knows nine words: hello, check, count, run, reboot, selfupdate, tidy, remove and removeall (`machines/update.sh`). The key can run that script and nothing else, only from the address of MorphyOS. The Proxmox host is refused
 - An update of MorphyOS itself always comes from this repository, and is done by a separate part of the system
-- It runs as its own user without root rights, and uses nothing but Python's standard library, openssl and ssh. The terminal window is [xterm.js](https://github.com/xtermjs/xterm.js), see `lib/LICENSE.txt`. The screen of a virtual machine is drawn by [noVNC](https://github.com/novnc/noVNC) 1.7.0 (MPL 2.0, not changed, only packed into one file), see `lib/LICENSE-novnc.txt`
+- It runs as its own user without root rights, and uses nothing but Python's standard library, openssl and ssh. The terminal window is [xterm.js](https://github.com/xtermjs/xterm.js), see `app/web/lib/LICENSE.txt`. The screen of a virtual machine is drawn by [noVNC](https://github.com/novnc/noVNC) 1.7.0 (MPL 2.0, not changed, only packed into one file), see `app/web/lib/LICENSE-novnc.txt`
+
+## What is where
+
+| Folder or file | What it is |
+|---|---|
+| `app/` | The program that runs in the MorphyOS container |
+| `app/web/` | The desktop you see in the browser, with its pictures, fonts and wallpapers |
+| `machines/` | The three small scripts for your other machines: updates, terminal key and Plex |
+| `docs/` | The pictures in this README |
+| `tools/` | What the wallpapers and the 3D pictures were made with. It is never installed |
+| `setup.sh` | Installs and updates MorphyOS |
+| `VERSION` | The version number that MorphyOS looks at to see if there is a new one |
+
+Only `app/`, `setup.sh` and `VERSION` end up in the container, in `/opt/morphyos`. Your settings are kept apart, in `/var/lib/morphyos`.
 
 ## Just looking?
 
-Open `index.html` from this repository in a browser. Then it is a preview with made-up data.
+Open `app/web/index.html` from a copy of this repository in a browser. Then it is a preview with made-up data.
 
-The three wallpapers are not photos. They are computed from scratch by `tools/wallpaper.c`: mountains, sea, reflections and northern lights. The drives, the chips, the lightning bolt, the safe, the server, the satellite and the house are our own 3D models, made with Blender by `tools/drives.py` and `tools/parts.py`. The fonts are Onest and JetBrains Mono, see `fonts/LICENSE.txt`.
+The three wallpapers are not photos. They are computed from scratch by `tools/wallpaper.c`: mountains, sea, reflections and northern lights. The drives, the chips, the lightning bolt, the safe, the server, the satellite and the house are our own 3D models, made with Blender by `tools/drives.py` and `tools/parts.py`. The fonts are Onest and JetBrains Mono, see `app/web/fonts/LICENSE.txt`.
 
 ## The plan
 
