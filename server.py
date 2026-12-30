@@ -356,7 +356,7 @@ def port_open(host, port):
 
 now_ = lambda: int(time.time())
 R = {"node": None, "guests": [], "err": "", "at": 0, "ips": {}, "web": {}, "storage": [], "disks": [], "next": None, "log": {}, "pvepbs": [],
-     "ups": None, "nas": [], "pbs": None, "cpu": {}, "plex": None, "seen": 0, "svc": {}, "latest": "", "pihole": None}
+     "ups": None, "nas": [], "pbs": None, "cpu": {}, "plex": None, "seen": 0, "svc": {}, "latest": "", "coming": [], "pihole": None}
 _pbs_state = {}
 _lock = threading.RLock()
 
@@ -462,6 +462,38 @@ def do_services(cfg):
 
 
 REPO_VERSION = "https://raw.githubusercontent.com/MorphyDK/morphyos/main/VERSION"
+REPO_CHANGES = "https://raw.githubusercontent.com/MorphyDK/morphyos/main/changes.json"
+
+
+def _ver(v):
+    return [int(x) for x in v.split(".")] if re.fullmatch(r"\d+\.\d+\.\d+", str(v)) else [0]
+
+
+def changes_ok(data):
+    """Only plain text in the shape we know, whatever the file says."""
+    out = []
+    for e in data if isinstance(data, list) else []:
+        if isinstance(e, dict) and _ver(e.get("v")) != [0]:
+            out.append({"v": e["v"], "d": str(e.get("d") or "")[:10], "t": str(e.get("t") or "")[:80],
+                        **{k: [str(x)[:240] for x in e.get(k) or [] if isinstance(x, str)][:12] for k in ("new", "fix")}})
+    return sorted(out, key=lambda e: _ver(e["v"]), reverse=True)[:40]
+
+
+def changes():
+    try:
+        with open(os.path.join(APP, "changes.json"), encoding="utf-8") as fh:
+            return changes_ok(json.load(fh))
+    except (OSError, ValueError):
+        return []
+
+
+def fresh(cfg):
+    """The versions you have not been told about yet. Nothing for somebody who has just begun."""
+    seen, now = cfg.get("seen"), version()
+    if not pve_ready(cfg) or seen == now:
+        return []
+    mine = [e for e in changes() if _ver(e["v"]) <= _ver(now)]
+    return [e["v"] for e in mine if _ver(e["v"]) > _ver(seen)] if seen else [e["v"] for e in mine[:2]]
 
 
 _asked = {"t": 0}
@@ -473,6 +505,9 @@ def do_latest(_cfg):
         v = fh.read(40).decode("ascii", "replace").strip()
     if re.fullmatch(r"\d+\.\d+\.\d+", v):
         R["latest"] = v
+    if newer() and (R["coming"] or [{}])[0].get("v") != v:
+        with contextlib.suppress(OSError, ValueError), urllib.request.urlopen(REPO_CHANGES, timeout=15) as fh:
+            R["coming"] = [e for e in changes_ok(json.loads(fh.read(200_000))) if _ver(version()) < _ver(e["v"]) <= _ver(v)]
 
 
 def newer():
@@ -806,7 +841,7 @@ def build(cfg):
             bk["next"] = R["next"]
         rows = {r["h"]: r for r in power_rows()}
         h = now // 3600
-        data = {"version": version(), "newer": newer(), "name": owner(cfg), "now": now,
+        data = {"version": version(), "newer": newer(), "fresh": fresh(cfg), "name": owner(cfg), "now": now,
                 "job": UP.job_view(), "layout": cfg.get("layout"), "hidden": (cfg.get("hidden") or []) + ([] if cfg.get("pihole_box") else ["box:pihole"]), "look": look_view(cfg), "logos": cfg.get("logos") is not False,
                 "services": [{k: v.get(k) for k in ("id", "name", "g", "url")} | dict(zip("ab", COLOURS.get(v.get("color"), COLOURS["blue"]))) |
                              {"logo": logo_for(v["name"], v.get("logo")), "on": None if v["id"] not in R["svc"] else R["svc"][v["id"]] is not None} for v in cfg.get("services") or []],
@@ -1048,6 +1083,10 @@ class Web(Base):
         if path.startswith("/logo/"):
             body = logo_file(path[6:].removesuffix(".webp")) if path.endswith(".webp") and session_ok(self.token()) and config().get("logos") is not False else None
             return self.send(body, "image/webp", keep="private, max-age=604800") if body else self.json({"error": "Not found"}, 404)
+        if path == "/api/changes":
+            if not session_ok(self.token()):
+                return self.json({"error": "You need to log in"}, 401)
+            return self.json({"list": changes(), "coming": R["coming"] if newer() else []})
         if path == "/api/logos":
             if not session_ok(self.token()):
                 return self.json({"error": "You need to log in"}, 401)
@@ -1249,6 +1288,8 @@ class Web(Base):
             kick("do_logos")
         elif what == "bar":
             save_bar(a.get("key"), a.get("on") is True)
+        elif what == "seen":
+            change_config(lambda c: c.update(seen=version()))
         elif what == "hide":
             save_hidden(a)
         elif what == "layout":

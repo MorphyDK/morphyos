@@ -1,0 +1,13 @@
+[
+ {"v": "0.14.0", "d": "2026-12-30", "t": "What's new", "new": ["After an update you see what is new, right here", "About MorphyOS tells you what is in the next version before you update"], "fix": []},
+ {"v": "0.13.2", "d": "2026-12-30", "t": "Your own picture works", "new": [], "fix": ["Use your own picture: your choice was lost while you looked for the file", "The same is fixed when you choose a backup file"]},
+ {"v": "0.13.1", "d": "2026-12-30", "t": "The bell tells what happened", "new": ["The bell shows the last things that happened, with a dot when there is something new", "Pause the small messages for an hour, or until tomorrow", "Right click on a box to move it to the menu bar"], "fix": ["Plex can be shown in the menu bar from its own page too"]},
+ {"v": "0.13.0", "d": "2026-12-30", "t": "Backup of MorphyOS", "new": ["Save all your settings in one locked file, and restore them with a look inside first", "Clean up old kernels and leftover packages, after you have seen the list"], "fix": []},
+ {"v": "0.12.2", "d": "2026-12-30", "t": "Clearer numbers on the icons", "new": ["Plex shows how many are watching with a play sign in the left corner"], "fix": ["Updates for Plex were hidden while somebody watched", "Long names are split where a new word begins"]},
+ {"v": "0.12.1", "d": "2026-12-30", "t": "Clear glass", "new": ["Glass look can be frosted or completely clear"], "fix": []},
+ {"v": "0.12.0", "d": "2026-12-30", "t": "See the update, your picture, glass", "new": ["An update has its own window with progress, log and a big tick", "Your own picture as wallpaper, on all your devices", "Choose for each thing: menu bar, desktop, both or none", "The lightning is blue and electric everywhere"], "fix": ["Pi-hole can be connected when a firewall stops the secure port"]},
+ {"v": "0.11.0", "d": "2026-12-30", "t": "Real logos", "new": ["Your machines and services get their real logos, and you can search for another one"], "fix": []},
+ {"v": "0.10.0", "d": "2026-12-30", "t": "Pi-hole and the menu bar", "new": ["Connect Pi-hole and see queries and what is blocked", "Small versions of your boxes in the bar at the top"], "fix": ["The number on an icon follows what you do in the terminal"]},
+ {"v": "0.9.0", "d": "2026-12-30", "t": "Your own desktop", "new": ["Drag icons and boxes where you want them, or hide them", "A guide for new users, and every connection explained step by step"], "fix": []},
+ {"v": "0.8.0", "d": "2026-12-30", "t": "A real terminal", "new": ["Log in to your machines with ssh, right in the window", "Update and restart your machines from the desktop"], "fix": []}
+]
