@@ -51,7 +51,9 @@ On a phone the icons keep their own order.
 
 Open **Settings** and press **Use your own picture**. MorphyOS makes it fit your computer and your phone, and shows it on all your devices. Click on what matters most in the picture, and that part stays in view. The place and the camera are removed from the picture before it is saved. It is only shown after you log in, unless you also turn it on for the lock screen.
 
-Turn on **Glass look** for icons and boxes you can see through.
+Choose **Glass look** for icons and boxes you can see through: **Frosted** blurs what is behind, **Clear** is clean glass with light on the edges.
+
+<img src="docs/glass.jpg" width="420" alt="The boxes as clear glass">
 
 ### Real logos
 

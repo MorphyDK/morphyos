@@ -1564,7 +1564,7 @@ def look_view(cfg):
     except OSError:
         own = 0
     p = v.get("paper") or ""
-    return {"paper": p if p != "own" or own else "", "glass": v.get("glass") is True, "own": own, "x": v.get("x", 50), "y": v.get("y", 50), "lock": v.get("lock") is True}
+    return {"paper": p if p != "own" or own else "", "glass": {True: "clear", "clear": "clear", "frost": "frost"}.get(v.get("glass"), ""), "own": own, "x": v.get("x", 50), "y": v.get("y", 50), "lock": v.get("lock") is True}
 
 
 def save_look(a):
@@ -1573,9 +1573,10 @@ def save_look(a):
         if a["paper"] not in ("aurora", "dusk", "moon", "own"):
             raise No("Unknown wallpaper")
         new["paper"] = a["paper"]
-    for k in ("glass", "lock"):
-        if k in a:
-            new[k] = a[k] is True
+    if "lock" in a:
+        new["lock"] = a["lock"] is True
+    if "glass" in a:
+        new["glass"] = a["glass"] if a["glass"] in ("clear", "frost") else ""
     for k in ("x", "y"):
         if k in a:
             if type(a[k]) is not int or not 0 <= a[k] <= 100:
