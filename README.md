@@ -287,3 +287,9 @@ The three wallpapers are not photos. They are computed from scratch by `tools/wa
 ## Made by
 
 MorphyDK, together with Claude.
+
+---
+
+<sub>An independent community project, not affiliated with or endorsed by Proxmox Server Solutions GmbH, Synology Inc., Plex, Pi-hole, Microsoft, Canonical or anybody else whose product is mentioned here. All product names, logos and trademarks belong to their respective owners.</sub>
+
+<p align="center"><b>If MorphyOS made your homelab a nicer place to be, a ⭐ on the repo is very welcome.</b></p>
