@@ -172,6 +172,8 @@ class Updates:
                     self.say(g, e["ip"], "selfupdate", 90)
                     self.greet_again(g, e["ip"])
                 p = self.say(g, e["ip"], "count" if quick else "check", 180)
+                if p and "@@BUSY" in p.stdout:      # it is being updated right now: ask again later
+                    return g, self.waiting().get(g)
                 m = re.search(r"@@PENDING (\d+) (\d+)", p.stdout if p else "")
                 return g, {"n": int(m.group(1)), "s": int(m.group(2)), "reboot": "@@REBOOT" in p.stdout, "at": int(time.time())} if m else None
             with ThreadPoolExecutor(max_workers=6) as pool:

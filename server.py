@@ -1009,7 +1009,19 @@ class Web(Base):
         self.end_headers()
         self.wfile.flush()
         note("up", "", f"Terminal opened to {t['name']}", f"As {t['user']}")
-        shell.run(self.connection, STATE, t, lambda: session_ok(tok))
+        gid, done = str(t["id"]), threading.Event()
+
+        def count():                         # you may update it by hand in there: keep the number on its icon right
+            while gid in UP.ready():
+                over = done.wait(30)
+                UP.check(only={gid}, quick=True)
+                if over:
+                    return
+        threading.Thread(target=count, daemon=True).start()
+        try:
+            shell.run(self.connection, STATE, t, lambda: session_ok(tok))
+        finally:
+            done.set()
 
     def password(self, pw):
         """Checks a password and answers itself when it is wrong."""
