@@ -40,7 +40,8 @@ A machine with **Start at boot** turned off in Proxmox counts as switched off on
 Drag the icons and the boxes where you want them. MorphyOS shows where they land, moves what is in the way, and remembers it on all your computers. Drop an icon on another one, and they change places.
 
 - **Right click on the desktop:** add a service, change the wallpaper, or put everything back
-- **Right click on an icon:** open it, see the details, or give it another name, icon and colour
+- **Right click on an icon:** open it, see the details, give it another name, icon and colour, or hide it
+- **Remove from desktop** in the menu under Services: hide any machine, NAS or box, and bring it back again. It only changes the desktop. Nothing on Proxmox is deleted or stopped, and MorphyOS still tells you if something goes wrong
 - **Without a mouse:** Alt and the arrow keys move the icon that is selected
 
 On a phone the icons keep their own order.
@@ -73,7 +74,7 @@ Everything else is in the **MorphyOS menu** in the top left corner:
   - **API connection:** Proxmox Host and Proxmox Backup Server
   - **SNMP connection:** a UPS with a network card, and NAS boxes
   - **Plex connection:** who is watching
-- **Services:** your own icons, such as a router, a website or a program in Docker. Add, manage and delete them here. MorphyOS can tell you if one stops answering
+- **Services:** your own icons, such as a router, a website or a program in Docker. Add and manage them here, and remove what you don't want on the desktop. MorphyOS can tell you if one stops answering
 - **Updates for your machines:** how many are waiting, update one or all, and restart. You turn it on yourself, with one line that is the same for every Debian or Ubuntu machine. Plex waits while somebody watches
 - **Terminal:** `status`, `update plex` and more. Type `ssh plex` and you are logged in to the machine, right there in the window
 - **Update MorphyOS:** a dot shows when a new version is ready. If it does not start, the version you had comes back by itself
