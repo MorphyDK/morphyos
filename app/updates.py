@@ -66,6 +66,7 @@ class Updates:
         self.busy = threading.Lock()         # one check at a time
         self.wait = None                     # what is waiting: {id: {n, s, reboot, at}}
         self.job = {"n": 0, "running": False, "order": [], "g": {}, "lines": []}
+        self.sad = set()                     # ids where the newer script could not be fetched the last time
         self.calm = {}                       # id -> until when a restart of our own is no fault
 
     # ---- the key
@@ -173,9 +174,7 @@ class Updates:
             todo = {g: e for g, e in self.ready().items() if (only is None or g in only) and (on is None or g in on)}
             def one(item):
                 g, e = item
-                if e.get("v", 0) < SCRIPT_V:
-                    self.say(g, e["ip"], "selfupdate", 90)
-                    self.greet_again(g, e["ip"])
+                self.renew(g, e)
                 p = self.say(g, e["ip"], "count" if quick else "check", 180)
                 if p and "@@BUSY" in p.stdout:      # it is being updated right now: ask again later
                     return g, self.waiting().get(g)
@@ -198,6 +197,29 @@ class Updates:
             self.busy.release()
         self.changed()
         return True
+
+    def renew(self, gid, e):
+        """A machine with an older script is asked to fetch the new one from GitHub. True when it has the newest."""
+        if e.get("v", 0) < SCRIPT_V:
+            self.say(gid, e["ip"], "selfupdate", 90)
+            self.greet_again(gid, e["ip"])
+        ok = self.ready().get(gid, {}).get("v", 0) >= SCRIPT_V
+        (self.sad.discard if ok else self.sad.add)(gid)
+        return ok
+
+    def scripts(self, on=None):
+        """The newest script on all machines that are running, at the same time. It also happens by itself, see check()."""
+        if self.job["running"]:
+            raise Trouble("An update is running. Try again when it is done")
+        if not self.busy.acquire(timeout=60):
+            raise Trouble("MorphyOS is looking for updates right now. Try again in a moment")
+        try:
+            todo = [(g, e) for g, e in self.ready().items() if e.get("v", 0) < SCRIPT_V and (on is None or g in on)]
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                res = list(pool.map(lambda x: self.renew(*x), todo))
+        finally:
+            self.busy.release()
+        return {"done": sum(res), "failed": [g for (g, _), ok in zip(todo, res) if not ok]}
 
     def greet_again(self, gid, ip):
         p = self.say(gid, ip, "hello", 12)
@@ -349,7 +371,7 @@ class Updates:
         if gid not in self.ready():
             return {"ready": False, "off": (self.config().get("updates_off") or {}).get(gid) or ""}
         w = self.waiting().get(gid)
-        return {"ready": True, "ups": w["n"] if w else None, "sec": w["s"] if w else 0, "again": bool(w and w["reboot"]), "lost": bool(w and w.get("lost")),
+        return {"ready": True, "script": self.ready()[gid].get("v", 0), "sad": gid in self.sad, "ups": w["n"] if w else None, "sec": w["s"] if w else 0, "again": bool(w and w["reboot"]), "lost": bool(w and w.get("lost")),
                 "old": (w or {}).get("x") or [], "oldn": (w or {}).get("xn") or 0}
 
     def job_view(self):

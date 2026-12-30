@@ -39,7 +39,7 @@ import backup
 import screen
 import shell
 import sources as src
-from updates import Trouble, Updates
+from updates import SCRIPT_V, Trouble, Updates
 
 APP = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(APP, "web")               # everything the browser gets
@@ -858,7 +858,7 @@ def build(cfg):
         rows = {r["h"]: r for r in power_rows()}
         h = now // 3600
         data = {"version": version(), "newer": newer(), "fresh": fresh(cfg), "name": owner(cfg), "now": now,
-                "job": UP.job_view(), "layout": cfg.get("layout"), "hidden": (cfg.get("hidden") or []) + ([] if cfg.get("pihole_box") else ["box:pihole"]), "look": look_view(cfg), "logos": cfg.get("logos") is not False,
+                "script": SCRIPT_V, "job": UP.job_view(), "layout": cfg.get("layout"), "hidden": (cfg.get("hidden") or []) + ([] if cfg.get("pihole_box") else ["box:pihole"]), "look": look_view(cfg), "logos": cfg.get("logos") is not False,
                 "services": [{k: v.get(k) for k in ("id", "name", "g", "url")} | dict(zip("ab", COLOURS.get(v.get("color"), COLOURS["blue"]))) |
                              {"logo": logo_for(v["name"], v.get("logo")), "on": None if v["id"] not in R["svc"] else R["svc"][v["id"]] is not None} for v in cfg.get("services") or []],
                  "setup": pve_ready(cfg), "host": node["name"] if node else "", "pveurl": cfg.get("pve_url") or "", "screen": bool(cfg.get("screen")), "err": R["err"],
@@ -1893,6 +1893,10 @@ def updates_change(what, a):
         new = UP.find([(g["id"], (R["ips"].get(i) or [None])[0]) for i, (g, _) in names.items() if g["status"] == "running" and R["ips"].get(i)])
         build(config())
         return {"new": [names[str(i)][1] for i in new]}
+    if what == "scripts":
+        r = UP.scripts(running_ids())
+        build(config())
+        return {"done": r["done"], "failed": [names[i][1] for i in r["failed"] if i in names]}
     if what in ("run", "all"):
         ids = [str(i) for i in a.get("ids") or []] if what == "run" else [i for i in names if (UP.view(i).get("ups") or 0) > 0]
         ids = [i for i in dict.fromkeys(ids) if i in names and i in UP.ready()][:200]

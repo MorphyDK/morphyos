@@ -171,7 +171,7 @@ If the machine has no SSH server, `openssh-server` is installed too. Other keys 
 - Remove old kernels and libraries that nothing needs any more (`tidy`, the same as `apt autoremove`). Only after you have seen the list and said yes
 - Clean up after MorphyOS (`remove` and `removeall`)
 
-MorphyOS looks for updates by itself, and keeps the script up to date. It only installs updates or restarts a machine when you ask for it.
+MorphyOS looks for updates by itself, and keeps the script up to date on all of them. **Updates** shows whether they all have the newest one, and its button fetches it on all machines at once if you don't want to wait. It only installs updates or restarts a machine when you ask for it.
 
 **The terminal key can do more.** It logs you in as root, with full control of the machine, just like any other SSH login. That is why it is locked with your own words, and MorphyOS asks for them every time.
 
