@@ -307,7 +307,7 @@ def pve_get(cfg, path, timeout=8):
         der = conn.sock.getpeercert(binary_form=True)
         fp = ":".join(f"{b:02X}" for b in hashlib.sha256(der).digest())
         if fp != cfg.get("pve_fingerprint"):
-            raise PveError("The Proxmox certificate has changed. If you replaced it yourself, choose Connect Proxmox in setup.sh again.")
+            raise PveError("The Proxmox certificate has changed. If you replaced it yourself, choose Connect Proxmox Host in the menu again.")
         conn.request("GET", "/api2/json" + path,
                      headers={"Authorization": f"PVEAPIToken={cfg['pve_token_id']}={cfg['pve_token_secret']}"})
         r = conn.getresponse()
@@ -388,7 +388,7 @@ def pbs_get(c, path, timeout=20):
         fp = ":".join(f"{b:02X}" for b in hashlib.sha256(conn.sock.getpeercert(binary_form=True)).digest())
         if fp != c.get("fp"):
             raise PbsError("cert", "The certificate of the backup server has changed. If you renewed it yourself, "
-                                   "choose Connect the backup server in setup.sh again", fp)
+                                   "choose Connect Proxmox Backup Server in the menu again", fp)
         conn.request("GET", "/api2/json" + path, headers={"Authorization": f"PBSAPIToken={c['token']}:{c['secret']}"})
         r = conn.getresponse()
         body = r.read(64 * 1024 * 1024)

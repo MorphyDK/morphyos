@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # MorphyOS - lets MorphyOS see who is watching Plex. Run as root on the machine where Plex runs.
-# MorphyOS shows you the exact line to paste: type 'morphyos' in its container and choose Connect Plex.
+# MorphyOS shows you the exact line to paste: type 'morphyos' in its container and choose Connect your Plex Media Server.
 #
 # What it does here:
 #   * puts one small script in /usr/local/sbin/morphyos-plex. It asks Plex what is playing, and nothing else

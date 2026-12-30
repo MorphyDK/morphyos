@@ -137,7 +137,7 @@ do_install(){
 
 do_pve(){
   need || return 1
-  step "Connect to Proxmox (read only)"
+  step "Connect Proxmox Host (read only)"
   cat <<EOF
 
    $(echo -e "${B}Make a key that can only look.${N} Do this in the Proxmox web page. Nothing is installed on Proxmox.")
@@ -166,7 +166,7 @@ EOF
 
 do_pbs(){
   need || return 1
-  step "Connect the backup server (read only)"
+  step "Connect Proxmox Backup Server (read only)"
   cat <<EOF
 
    In the web page of Proxmox Backup Server:
@@ -191,7 +191,7 @@ EOF
 
 do_ups(){
   need || return 1
-  step "Connect the UPS (through its network card, SNMP)"
+  step "Connect a UPS via SNMP (through its network card)"
   local a c out
   a="$(ask "Address of the UPS")"; [[ -n "$a" ]] || return 0
   c="$(ask "SNMP community" "public")"
@@ -200,7 +200,7 @@ do_ups(){
 
 do_nas(){
   need || return 1
-  step "Connect a NAS (SNMP)"
+  step "Connect a NAS via SNMP"
   say "${D}On a Synology: Control Panel → Terminal & SNMP → SNMP → Enable SNMPv1, SNMPv2c service${N}"
   local a n c w p out
   a="$(ask "Address of the NAS")"; [[ -n "$a" ]] || return 0
@@ -215,7 +215,7 @@ do_nas(){
 
 do_plex(){
   need || return 1
-  step "Connect Plex (who is watching)"
+  step "Connect your Plex Media Server (who is watching)"
   command -v ssh >/dev/null || { err "The program ssh is missing. Choose 1 (Update) first"; return 1; }
   local a key out
   a="$(ask "Address of the machine Plex runs on")"; [[ -n "$a" ]] || return 0
@@ -260,7 +260,7 @@ do_status(){
 
 do_remove(){
   need || return 1
-  step "Disconnect something"
+  step "Disconnect a service"
   mos --show
   local w; w="$(ask "Type ups, pbs, plex or the name of a NAS (Enter = nothing)")"
   [[ -n "$w" ]] || return 0
@@ -284,14 +284,14 @@ while true; do
   echo -e "\n  ${C}${B}MorphyOS${N}  ${D}$(cat "$APP/VERSION") on $(hostname)${N}"
   echo -e "  ${D}────────────────────────────────${N}"
   echo -e "  ${G}1${N}  Update MorphyOS"
-  echo -e "  ${G}2${N}  Connect Proxmox"
-  echo -e "  ${G}3${N}  Connect the backup server"
-  echo -e "  ${G}4${N}  Connect the UPS"
-  echo -e "  ${G}5${N}  Connect a NAS"
-  echo -e "  ${G}6${N}  Connect Plex"
-  echo -e "  ${G}7${N}  Change the password"
-  echo -e "  ${G}8${N}  Status"
-  echo -e "  ${G}9${N}  Disconnect something"
+  echo -e "  ${G}2${N}  Connect Proxmox Host"
+  echo -e "  ${G}3${N}  Connect Proxmox Backup Server"
+  echo -e "  ${G}4${N}  Connect a UPS via SNMP"
+  echo -e "  ${G}5${N}  Connect a NAS via SNMP"
+  echo -e "  ${G}6${N}  Connect your Plex Media Server"
+  echo -e "  ${G}7${N}  Change password"
+  echo -e "  ${G}8${N}  Show status"
+  echo -e "  ${G}9${N}  Disconnect a service"
   echo -e "  ${Y}q${N}  Quit\n"
   read -rp "$(echo -e "  ${C}Choose${N}: ")" pick || exit 0
   case "$pick" in
