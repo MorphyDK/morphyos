@@ -1,4 +1,5 @@
 [
+ {"v": "0.17.2", "d": "2026-12-30", "t": "A quicker screen", "new": [], "fix": ["Mouse and keyboard no longer hang for a moment now and then in Screen and Terminal"]},
  {"v": "0.17.1", "d": "2026-12-30", "t": "The scripts on your machines", "new": ["Updates shows whether your machines have the newest update script, with one button that updates it on all of them at once", "It still happens by itself too. Set up updates shows the script on each machine"], "fix": []},
  {"v": "0.17.0", "d": "2026-12-30", "t": "Tidied up", "new": ["The files on GitHub are sorted into folders, and the README tells what is where. MorphyOS works as before"], "fix": ["Check for a new MorphyOS finds a new version at once. Before, it could take five minutes"]},
  {"v": "0.16.1", "d": "2026-12-30", "t": "Ready to tidy up", "new": ["The next version puts the files of MorphyOS in order on GitHub. This one makes sure that updates keep working when they move"], "fix": []},

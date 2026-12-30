@@ -17,6 +17,7 @@ import re
 import secrets
 import select
 import signal
+import socket
 import struct
 import subprocess
 import termios
@@ -89,6 +90,7 @@ class Socket:
     def __init__(self, conn):
         self.c, self.buf, self.whole = conn, b"", b""
         conn.settimeout(20)
+        conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)       # every letter goes on right away
 
     def send(self, data, kind=2):
         n = len(data)

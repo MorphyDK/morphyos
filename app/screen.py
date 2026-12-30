@@ -22,7 +22,7 @@ import time
 import urllib.parse
 
 MOST = 8                                     # screens open at once
-ROOM = 1 << 20                               # what may wait for a slow browser before Proxmox is asked to wait too
+ROOM = 1 << 19                               # what may wait for a slow browser before Proxmox is asked to wait too
 _open, _lock = set(), threading.Lock()
 
 
@@ -126,12 +126,13 @@ def join(browser, pve, first, still_in):
     me = object()
     with _lock:
         _open.add(me)
-    wait = {browser: first, pve: b""}        # what is on its way to each of them
+    wait = {browser: bytearray(first), pve: bytearray()}         # what is on its way to each of them
     other = {browser: pve, pve: browser}
     looked = time.time()
     try:
-        browser.setblocking(False)
-        pve.setblocking(False)
+        for s in other:
+            s.setblocking(False)
+            s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)      # a key or a move of the mouse goes on right away
         while True:
             ready = [s for s in other if s.pending() and len(wait[other[s]]) < ROOM]
             r, w, _ = select.select([s for s in other if len(wait[other[s]]) < ROOM], [s for s in other if wait[s]], [], 0 if ready else 5)
@@ -145,7 +146,10 @@ def join(browser, pve, first, still_in):
                 wait[other[s]] += d
             for s in w:
                 try:
-                    wait[s] = wait[s][s.send(wait[s]):]
+                    while wait[s]:
+                        with memoryview(wait[s]) as v, v[:16384] as part:
+                            n = s.send(part)
+                        del wait[s][:n]
                 except (ssl.SSLWantReadError, ssl.SSLWantWriteError):
                     pass
             if time.time() - looked > 10:
