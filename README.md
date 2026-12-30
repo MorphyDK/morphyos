@@ -79,7 +79,7 @@ Every NAS is an icon on the desktop. Open it to see its drives, and click a driv
 
 ## The screen of a virtual machine
 
-A virtual machine with a desktop, such as Ubuntu or Windows, has a **Screen** button. It opens the console of Proxmox in its own window, also from a right click on the icon. Proxmox asks who you are, so log in to Proxmox once in the same browser first. MorphyOS never gets that login.
+A virtual machine with a desktop, such as Ubuntu or Windows, has a **Screen** button. It opens the console of Proxmox in its own window, also from a right click on the icon. Proxmox asks who you are, so log in to Proxmox first, in the same browser and at the same address that MorphyOS uses (the window of the machine shows it). Otherwise Proxmox says "401: No ticket". MorphyOS never gets that login.
 
 If Remote Desktop is turned on in the machine, there is also a **Remote Desktop** button. It gives you a small file that opens in the Remote Desktop program on your computer.
 

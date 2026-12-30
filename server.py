@@ -1092,7 +1092,8 @@ class Web(Base):
         if path == "/api/logos":
             if not session_ok(self.token()):
                 return self.json({"error": "You need to log in"}, 401)
-            return self.json({"names": logo_search((urllib.parse.parse_qs(self.path.partition("?")[2]).get("q") or [""])[0][:60])})
+            q = (urllib.parse.parse_qs(self.path.partition("?")[2]).get("q") or [""])[0][:60]
+            return self.json({"names": logo_search(q), "auto": logo_for(q)})
         if path == "/api/hello":             # the only thing told before the login: whose desktop this is
             v = look_view(config())
             return self.json({"name": owner(config()), "wall": [v["own"], v["x"], v["y"]] if v["lock"] and v["paper"] == "own" else None})
@@ -1268,8 +1269,12 @@ class Web(Base):
         if part == "updates":
             return self.json({"ok": True, **(updates_change(kind, a) or {})})
         if what == "service":
-            save_service(a)
-            kick("do_services")
+            v = save_service(a)              # knock on the door right away, so the old answer is not shown with a new address
+            on = port_open(*url_host(v["url"]))
+            with _lock:
+                R["svc"] = {**R["svc"], v["id"]: 1 if on else None}
+            _changed()
+            return self.json({"ok": True, "on": on})
         elif what == "service/delete":
             change_config(lambda c: c.update(services=[v for v in c.get("services") or [] if v["id"] != a.get("id")]))
         elif what == "machine":
@@ -1629,6 +1634,7 @@ def save_service(a):
         v["id"] = secrets.token_hex(4)
         lst.append(v)
     change_config(go)
+    return v
 
 
 def restart_self():
