@@ -47,15 +47,21 @@ Drag the icons and the boxes where you want them. MorphyOS shows where they land
 
 On a phone the icons keep their own order.
 
+### Your own wallpaper and the glass look
+
+Open **Settings** and press **Use your own picture**. MorphyOS makes it fit your computer and your phone, and shows it on all your devices. Click on what matters most in the picture, and that part stays in view. The place and the camera are removed from the picture before it is saved. It is only shown after you log in, unless you also turn it on for the lock screen.
+
+Turn on **Glass look** for icons and boxes you can see through.
+
 ### Real logos
 
 Your machines and services get their real logos by themselves: Plex, Pi-hole, Immich, Windows and thousands more. Wrong one? Right click on the icon, press **Edit**, and search for another. You can also use one of our own icons, or turn all the logos off in **Settings**.
 
 The logos come from [dashboard-icons](https://github.com/homarr-labs/dashboard-icons) and belong to their owners. They are not a part of MorphyOS: it fetches the ones you use from GitHub, once, and keeps them. The pictures on this page show our own icons.
 
-### The menu bar
+### The menu bar and the boxes
 
-The bar at the top can show small versions of Proxmox, Power, Backup, Pi-hole, Plex and Storage. Turn each one on or off in the MorphyOS menu under **Menu bar**, or on its page in Connections. Click on one to open it. If there is not enough room, the small numbers go first.
+The bar at the top can show small versions of Proxmox, Power, Backup, Pi-hole, Plex and Storage. Under **Menu bar and boxes** in the MorphyOS menu you choose for each of them: at the top, as a box on the desktop, both or not at all. Click on one to open it. If there is not enough room, the small numbers go first.
 
 ![The menu bar and Pi-hole](docs/bar.jpg)
 
@@ -64,6 +70,12 @@ The bar at the top can show small versions of Proxmox, Power, Backup, Pi-hole, P
 Every NAS is an icon on the desktop. Open it to see its drives, and click a drive for its health, model and temperature.
 
 ![The drives in a NAS](docs/storage.jpg)
+
+## Updates
+
+Press **Update** on a machine, or **Update all**. A window shows how far it is, which package it works on, and what the machine says. When it is done, you see what was updated and how long it took, with a button for each machine that needs a restart. You can close the window, the update goes on.
+
+![An update that is complete](docs/update.jpg)
 
 ## Install
 
@@ -197,7 +209,7 @@ You never need the words for the update and restart buttons, or to paste the lin
 ## Safety
 
 - It refuses a Proxmox or backup token that can do more than read
-- For Pi-hole, MorphyOS uses an app password, which can't change the settings of Pi-hole. It only asks for numbers, and only over https. Pi-hole renews its own certificate every 47 days, and MorphyOS accepts a new one only in the last ten days of the old one
+- For Pi-hole, MorphyOS uses an app password, which can't change the settings of Pi-hole. It only asks for numbers, over https. If a firewall only lets port 80 through, you can choose to connect without encryption, and MorphyOS tells you what that means. Pi-hole renews its own certificate every 47 days, and MorphyOS accepts a new one only in the last ten days of the old one
 - For Plex, MorphyOS gets a key that can run one small script and nothing else (`plex.sh`). Whatever it asks for, the answer is what is playing. The token of Plex never leaves its own machine
 - The certificates of Proxmox and the backup server are remembered. If one changes, MorphyOS stops and tells you, before it sends the token
 - Your password is only ever sent over https, and five wrong tries lock the login for a minute

@@ -801,7 +801,7 @@ def build(cfg):
         rows = {r["h"]: r for r in power_rows()}
         h = now // 3600
         data = {"version": version(), "newer": newer(), "name": owner(cfg), "now": now,
-                "job": UP.job_view(), "layout": cfg.get("layout"), "hidden": cfg.get("hidden") or [], "logos": cfg.get("logos") is not False,
+                "job": UP.job_view(), "layout": cfg.get("layout"), "hidden": (cfg.get("hidden") or []) + ([] if cfg.get("pihole_box") else ["box:pihole"]), "look": look_view(cfg), "logos": cfg.get("logos") is not False,
                 "services": [{k: v.get(k) for k in ("id", "name", "g", "url")} | dict(zip("ab", COLOURS.get(v.get("color"), COLOURS["blue"]))) |
                              {"logo": logo_for(v["name"], v.get("logo")), "on": None if v["id"] not in R["svc"] else R["svc"][v["id"]] is not None} for v in cfg.get("services") or []],
                  "setup": pve_ready(cfg), "host": node["name"] if node else "", "err": R["err"],
@@ -814,7 +814,7 @@ def build(cfg):
                                "bat": u["onBattery"], "hours": [[round(rows[x]["sum"] / rows[x]["n"]) if x in rows and rows[x]["n"] else None, bool(x in rows and rows[x]["cut"])]
                                                                 for x in range(h - 23, h + 1)]}),
                 "plex": plex_view(cfg),
-                "pihole": R["pihole"] and {**R["pihole"], "web": f"https://{cfg['pihole']['host']}:{cfg['pihole']['port']}/admin/" if cfg.get("pihole") else ""},
+                "pihole": R["pihole"] and {**R["pihole"], "web": f"http{'' if cfg['pihole'].get('plain') else 's'}://{cfg['pihole']['host']}:{cfg['pihole']['port']}/admin/" if cfg.get("pihole") else ""},
                 "bar": bar(cfg),
                 "nas": [{"name": b["name"], "ok": False, "always": b["always"], "error": b["error"], "logo": logo_for(b["name"])} if not b["ok"] else
                         {"name": b["name"], "ok": True, "model": b["model"], "logo": logo_for(b["model"] or "") or logo_for(b["name"]), "temp": b["temp"], "generic": bool(b.get("generic")),
@@ -1033,6 +1033,12 @@ class Web(Base):
         if path in FILES:
             with open(APP + path, "rb") as fh:
                 return self.send(fh.read(), FILES[path], keep="max-age=604800")
+        if path == "/wallpapers/own.jpg":    # your own picture may be private: only after the login, unless you have said otherwise
+            v = look_view(config())
+            if not v["own"] or not (session_ok(self.token()) or v["lock"] and v["paper"] == "own"):
+                return self.json({"error": "Not found"}, 404)
+            with open(at("wallpaper.jpg"), "rb") as fh:
+                return self.send(fh.read(), "image/jpeg", keep="private, no-cache")
         if path.startswith("/logo/"):
             body = logo_file(path[6:].removesuffix(".webp")) if path.endswith(".webp") and session_ok(self.token()) and config().get("logos") is not False else None
             return self.send(body, "image/webp", keep="private, max-age=604800") if body else self.json({"error": "Not found"}, 404)
@@ -1041,7 +1047,8 @@ class Web(Base):
                 return self.json({"error": "You need to log in"}, 401)
             return self.json({"names": logo_search((urllib.parse.parse_qs(self.path.partition("?")[2]).get("q") or [""])[0][:60])})
         if path == "/api/hello":             # the only thing told before the login: whose desktop this is
-            return self.json({"name": owner(config())})
+            v = look_view(config())
+            return self.json({"name": owner(config()), "wall": [v["own"], v["x"], v["y"]] if v["lock"] and v["paper"] == "own" else None})
         if path == "/api/setup":
             if not session_ok(self.token()):
                 return self.json({"error": "You need to log in"}, 401)
@@ -1064,6 +1071,22 @@ class Web(Base):
     def do_POST(self):
         self.close_connection = True         # whatever is left of a refused request is never read as the next one
         size = self.headers.get("Content-Length") or "0"
+        if self.path == "/api/wallpaper":    # the only thing that is not a small piece of text
+            if self.headers.get("X-Requested-With") != "morphyos" or not re.fullmatch(r"\d{1,8}", size) or not session_ok(self.token()):
+                return self.json({"error": "Rejected"}, 403)
+            if int(size) > WALL_MOST:
+                return self.json({"error": "The picture is too big"}, 413)
+            body = self.rfile.read(int(size))
+            try:
+                if len(body) != int(size):
+                    raise No("The picture did not arrive in one piece. Try again")
+                save_wall(body)
+            except No as exc:
+                return self.json({"error": str(exc)}, 400)
+            except OSError:
+                return self.json({"error": "The picture could not be saved. Is the disk full?"}, 500)
+            build(config())
+            return self.json({"ok": True, "look": look_view(config())})
         if self.headers.get("X-Requested-With") != "morphyos" or not re.fullmatch(r"\d{1,4}", size):
             return self.json({"error": "Rejected"}, 403)
         flags = "Path=/; HttpOnly; Secure; SameSite=Strict"
@@ -1084,7 +1107,7 @@ class Web(Base):
         try:
             self.change(self.path.removeprefix("/api/"), body, flags)
         except (No, Trouble) as exc:
-            self.json({"error": str(exc)}, 400)
+            self.json({"error": str(exc), **getattr(exc, "more", {})}, 400)
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
             print(f"{self.path}: {exc!r}", file=sys.stderr, flush=True)
             self.json({"error": "That did not work. Try again"}, 500)
@@ -1168,6 +1191,10 @@ class Web(Base):
             change_config(lambda c: c.update(services=[v for v in c.get("services") or [] if v["id"] != a.get("id")]))
         elif what == "machine":
             save_machine(a)
+        elif what == "look":
+            save_look(a)
+        elif what == "wallpaper/delete":
+            drop_wall()
         elif what == "logos":
             change_config(lambda c: c.update(logos=a.get("on") is True))
             kick("do_logos")
@@ -1254,7 +1281,10 @@ def serve(bind, http_port, https_port):
 # Everything is tried first. Only what works is saved. A token that can do more than read is refused.
 
 class No(Exception):
-    """What went wrong, in words for the person who is setting it up."""
+    """What went wrong, in words for the person who is setting it up. more: extra news for the page."""
+    def __init__(self, text, **more):
+        super().__init__(text)
+        self.more = more
 
 
 _connecting = threading.Lock()
@@ -1325,22 +1355,29 @@ def connect_pbs(a):
 
 
 def connect_pihole(a):
-    host, port = address(a.get("address"), 443)
-    if port == 80:
-        raise No("Use the secure address. It normally has port 443, so just leave the port out")
+    plain = a.get("plain") is True
+    host, port = address(re.sub(r"(?i)^http://", "", str(a.get("address") or "").strip()), 80 if plain else 443)
+    if plain and port == 443:
+        port = 80
+    if port == 80 and not plain:
+        raise No("Port 80 has no encryption. Leave the port out to use the secure one, or tick the box to use it anyway", plain=True)
     pw = str(a.get("password") or "").strip()
     if len(pw) > 200 or not pw.isprintable():
         raise No("The app password does not look right. Copy it again")
-    c, st = {"host": host, "port": port, "password": pw}, {}
+    c, st = {"host": host, "port": port, "password": pw, **({"plain": True} if plain else {})}, {}
     try:
         try:                                 # only to see its certificate: nothing is sent
-            src.pi_call({**c, "fp": "?"}, "GET", "/auth")
+            if not plain:
+                src.pi_call({**c, "fp": "?"}, "GET", "/auth")
         except src.PiError as exc:
             if exc.why != "cert":
                 raise
             c.update(fp=exc.fp, until=exc.until)
         r = src.pi_read(c, st)
     except src.PiError as exc:
+        if exc.why == "down" and not plain and port == 443 and src.pi_plain(host):
+            raise No("Pi-hole is there, but its secure port 443 does not answer, only port 80. A firewall between your networks probably stops it. "
+                     "The best way is to let MorphyOS through to port 443 on Pi-hole. Or tick the box and connect without encryption", plain=True) from None
         raise No(str(exc) + (". Pi-hole must be version 6 or newer, with its secure web page on" if exc.why == "down" else "")) from None
     forget("pihole")
     _pi_state.update(st)
@@ -1461,7 +1498,7 @@ def connections():
     c = config()
     return {"pve": {"at": c["pve_url"].removeprefix("https://"), "token": c["pve_token_id"]} if pve_ready(c) else None,
             "pbs": {"at": f"{c['pbs']['host']}:{c['pbs']['port']}", "token": c["pbs"]["token"]} if c.get("pbs") else None,
-            "pihole": {"at": c["pihole"]["host"] + (f":{c['pihole']['port']}" if c["pihole"]["port"] != 443 else "")} if c.get("pihole") else None,
+            "pihole": {"at": c["pihole"]["host"] + (f":{c['pihole']['port']}" if c["pihole"]["port"] != 443 else ""), "plain": bool(c["pihole"].get("plain"))} if c.get("pihole") else None,
             "ups": {"at": c["ups"]["host"]} if c.get("ups") else None, "plex": {"at": c["plex"]} if c.get("plex") else None,
             "nas": [{"name": b["name"], "at": b["host"], "always": bool(b.get("always")), "web": b.get("web") or ""} for b in c.get("nas") or []]}
 
@@ -1516,6 +1553,54 @@ def save_layout(a):
     change_config(lambda c: c.update(layout=out) if any(out.values()) else c.pop("layout", None))
 
 
+WALL_MOST = 6_000_000
+
+
+def look_view(cfg):
+    """How the desktop looks, the same on all your devices."""
+    v = cfg.get("look") or {}
+    try:
+        own = int(os.path.getmtime(at("wallpaper.jpg")))
+    except OSError:
+        own = 0
+    p = v.get("paper") or ""
+    return {"paper": p if p != "own" or own else "", "glass": v.get("glass") is True, "own": own, "x": v.get("x", 50), "y": v.get("y", 50), "lock": v.get("lock") is True}
+
+
+def save_look(a):
+    new = {}
+    if "paper" in a:
+        if a["paper"] not in ("aurora", "dusk", "moon", "own"):
+            raise No("Unknown wallpaper")
+        new["paper"] = a["paper"]
+    for k in ("glass", "lock"):
+        if k in a:
+            new[k] = a[k] is True
+    for k in ("x", "y"):
+        if k in a:
+            if type(a[k]) is not int or not 0 <= a[k] <= 100:
+                raise No("That did not look right")
+            new[k] = a[k]
+    change_config(lambda c: c.setdefault("look", {}).update(new))
+
+
+def save_wall(body):
+    """Your own picture. The browser has made it the right size already, and nothing but the picture itself is in it."""
+    if not body.startswith(b"\xff\xd8\xff") or not body.endswith(b"\xff\xd9"):
+        raise No("That is not a picture MorphyOS can use")
+    tmp = at("wallpaper.new")
+    with open(tmp, "wb") as fh:
+        fh.write(body)
+    os.replace(tmp, at("wallpaper.jpg"))
+    save_look({"paper": "own", "x": 50, "y": 50})
+
+
+def drop_wall():
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(at("wallpaper.jpg"))
+    change_config(lambda c: c.setdefault("look", {}).update(paper="aurora", lock=False))
+
+
 BAR = ("proxmox", "power", "backup", "pihole", "plex", "storage")
 
 
@@ -1534,9 +1619,12 @@ def save_bar(k, on):
 def save_hidden(a):
     """An icon or a box that you don't want on the desktop. MorphyOS still keeps an eye on it."""
     k = str(a.get("key") or "")
-    if not re.fullmatch(r"(machine:\d{1,9}|nas:[^\x00-\x1f]{1,60}|box:(proxmox|power|backup|plex|storage))", k):
+    if not re.fullmatch(r"(machine:\d{1,9}|nas:[^\x00-\x1f]{1,60}|box:(proxmox|power|backup|pihole|plex|storage))", k):
         raise No("Unknown icon")
     def go(c):
+        if k == "box:pihole":                # this one is only there when you ask for it
+            c["pihole_box"] = a.get("hide") is not True
+            return
         lst = [x for x in c.get("hidden") or [] if x != k] + ([k] if a.get("hide") is True else [])
         c["hidden"] = lst[-400:]
     change_config(go)

@@ -24,6 +24,7 @@ class Progress:
 
     def __init__(self):
         self.total, self.got, self.unpacked, self.setup, self.hits, self.pct, self.phase = None, 0, 0, 0, 0, 1, "Connecting"
+        self.pkg, self.pkgs = "", []
 
     def feed(self, line):
         if line.startswith(("Hit:", "Get:", "Ign:")) and self.total is None:
@@ -42,9 +43,13 @@ class Progress:
             self.phase, self.pct = "Downloading", max(self.pct, 20 + 35 * min(1, self.got / self.total))
         elif line.startswith("Unpacking "):
             self.unpacked += 1
+            self.pkg = line.split()[1].split(":")[0]
             self.phase, self.pct = "Installing", max(self.pct, 55 + 20 * min(1, self.unpacked / self.total))
         elif line.startswith("Setting up "):
             self.setup += 1
+            self.pkg = line.split()[2].split(":")[0]
+            if self.pkg not in self.pkgs:
+                self.pkgs.append(self.pkg)
             self.phase, self.pct = "Installing", max(self.pct, min(99, 75 + 24 * min(1, self.setup / self.total)))
         elif line.startswith("Processing triggers"):
             self.phase = "Finishing"
@@ -206,7 +211,7 @@ class Updates:
             if self.job["running"]:
                 raise Trouble("An update is already running")
             g = {str(i): {"id": i, "name": n, "state": "skipped" if why else "waiting", "why": why, "pct": 0} for i, n, why in plan}
-            self.job = {"n": self.job["n"] + 1, "running": True, "stop": False, "order": list(g), "g": g, "lines": []}
+            self.job = {"n": self.job["n"] + 1, "running": True, "stop": False, "t0": time.time(), "t1": 0, "order": list(g), "g": g, "lines": []}
         threading.Thread(target=self._run, args=(self.job, have), daemon=True).start()
 
     def stop(self):
@@ -230,7 +235,7 @@ class Updates:
             for g in job["g"].values():
                 if g["state"] in ("waiting", "running"):
                     g.update(state="failed", why="It was interrupted")
-            job["running"] = False
+            job["running"], job["t1"] = False, time.time()
             self._tell(job)
             done = {g for g, x in job["g"].items() if x["state"] == "ok"}
             self.changed()
@@ -240,7 +245,7 @@ class Updates:
 
     def _one(self, job, gid, g, ip):
         prog, why, busy, seen = Progress(), "", False, 0
-        g.update(state="running", pct=1, phase=prog.phase)
+        g.update(state="running", pct=1, phase=prog.phase, t0=time.time())
         job["lines"].append(f"=== {g['name']} ({ip})")
         self.changed()
         try:
@@ -258,7 +263,7 @@ class Updates:
                     job["lines"].append(line[:400])
                     del job["lines"][:-6000]
                     if prog.feed(line):
-                        g.update(pct=round(prog.pct), phase=prog.phase)
+                        g.update(pct=round(prog.pct), phase=prog.phase, pkg=prog.pkg)
                         if time.time() - seen > 1:
                             seen = time.time()
                             self.changed()
@@ -266,7 +271,7 @@ class Updates:
             why = "It is already being updated" if busy else "" if rc == 0 else "It did not answer" if rc == 255 else f"The update failed (code {rc}). See the details"
         except OSError as exc:
             why = str(exc)
-        g.update(state="failed" if why else "ok", why=why, pct=100, count=0 if why else prog.total or 0)
+        g.update(state="failed" if why else "ok", why=why, pct=100, count=0 if why else prog.total or 0, pkgs=prog.pkgs[:300], pkg="", sec=int(time.time() - g["t0"]))
         with self.lock:
             if not why:
                 self.waiting()[gid] = {"n": 0, "s": 0, "reboot": bool(g.get("reboot")), "at": int(time.time())}
@@ -319,4 +324,4 @@ class Updates:
 
     def job_view(self):
         j = self.job
-        return {"n": j["n"], "running": j["running"], "stop": bool(j.get("stop")), "g": [{k: g.get(k) for k in ("id", "state", "why", "pct", "phase", "count", "held")} for g in (j["g"][i] for i in j["order"])]} if j["n"] else None
+        return {"n": j["n"], "running": j["running"], "sec": int((j.get("t1") or time.time()) - j.get("t0", time.time())), "stop": bool(j.get("stop")), "g": [{k: g.get(k) for k in ("id", "name", "state", "why", "pct", "phase", "count", "held", "pkg", "pkgs", "sec", "reboot")} for g in (j["g"][i] for i in j["order"])]} if j["n"] else None

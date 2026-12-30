@@ -429,16 +429,17 @@ def cert_until(der):
 
 
 def pi_call(c, method, path, sid=None, body=None, timeout=8):
-    """One question to Pi-hole. The certificate must be the remembered one, otherwise the password is never sent."""
+    """One question to Pi-hole. The certificate must be the remembered one, otherwise the password is never sent.
+    plain: without encryption, only when the person has chosen it."""
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
-    conn = http.client.HTTPSConnection(c["host"], int(c["port"]), context=ctx, timeout=timeout)
+    conn = http.client.HTTPConnection(c["host"], int(c["port"]), timeout=timeout) if c.get("plain") else http.client.HTTPSConnection(c["host"], int(c["port"]), context=ctx, timeout=timeout)
     try:
         conn.connect()
-        der = conn.sock.getpeercert(binary_form=True)
+        der = b"" if c.get("plain") else conn.sock.getpeercert(binary_form=True)
         fp = ":".join(f"{b:02X}" for b in hashlib.sha256(der).digest())
-        if fp != c.get("fp"):
+        if not c.get("plain") and fp != c.get("fp"):
             raise PiError("cert", "The certificate of Pi-hole has changed. If you did that yourself, connect Pi-hole again in Connections", fp, cert_until(der))
         conn.request(method, "/api" + path, json.dumps(body) if body is not None else None,
                      {"Accept": "application/json", **({"Content-Type": "application/json"} if body is not None else {}), **({"X-FTL-SID": sid} if sid else {})})
@@ -465,6 +466,15 @@ def pi_call(c, method, path, sid=None, body=None, timeout=8):
         raise PiError("api", "That does not look like Pi-hole 6 or newer") from None
     finally:
         conn.close()
+
+
+def pi_plain(host, port=80):
+    """Is there a Pi-hole without encryption? Nothing secret is sent."""
+    try:
+        pi_call({"host": host, "port": port, "plain": True}, "GET", "/auth", timeout=4)
+        return True
+    except PiError as exc:
+        return exc.why == "auth"             # it answers, and wants a password: that is Pi-hole
 
 
 def pi_login(c):
