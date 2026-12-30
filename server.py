@@ -13,6 +13,7 @@ community can be written, but never read back.
 """
 import argparse
 import base64
+import contextlib
 import functools
 import hashlib
 import hmac
@@ -262,7 +263,7 @@ def port_open(host, port):
 
 now_ = lambda: int(time.time())
 R = {"node": None, "guests": [], "err": "", "at": 0, "ips": {}, "web": {}, "storage": [], "disks": [], "next": None, "log": {}, "pvepbs": [],
-     "ups": None, "nas": [], "pbs": None, "cpu": {}, "plex": None, "seen": 0, "svc": {}, "latest": ""}
+     "ups": None, "nas": [], "pbs": None, "cpu": {}, "plex": None, "seen": 0, "svc": {}, "latest": "", "pihole": None}
 _pbs_state = {}
 _lock = threading.RLock()
 
@@ -410,6 +411,31 @@ def do_pbs(cfg):
         r = {"ok": False, "why": exc.why, "error": str(exc)}
     with _lock:
         R["pbs"] = r
+
+
+_pi_state = {}
+
+
+def do_pihole(cfg):
+    c = cfg.get("pihole")
+    if not c:
+        with _lock:
+            R["pihole"] = None
+        return
+    try:
+        try:
+            r = src.pi_read(c, _pi_state)
+        except src.PiError as exc:
+            # Pi-hole makes itself a new certificate every 47 days, a little before the old one runs out. Only then is a new one believed.
+            if exc.why != "cert" or not c.get("until") or time.time() < c["until"] - 10 * 86400:
+                raise
+            c = {**c, "fp": exc.fp, "until": exc.until}
+            r = src.pi_read(c, _pi_state)
+            change_config(lambda x: x["pihole"].update(fp=c["fp"], until=c["until"]) if x.get("pihole") else None)
+    except src.PiError as exc:
+        r = {"ok": False, "why": exc.why, "error": str(exc)}
+    with _lock:
+        R["pihole"] = r
 
 
 _plex_at = {"t": 0}
@@ -701,6 +727,8 @@ def build(cfg):
                                "bat": u["onBattery"], "hours": [[round(rows[x]["sum"] / rows[x]["n"]) if x in rows and rows[x]["n"] else None, bool(x in rows and rows[x]["cut"])]
                                                                 for x in range(h - 23, h + 1)]}),
                 "plex": plex_view(cfg),
+                "pihole": R["pihole"] and {**R["pihole"], "web": f"https://{cfg['pihole']['host']}:{cfg['pihole']['port']}/admin/" if cfg.get("pihole") else ""},
+                "bar": bar(cfg),
                 "nas": [{"name": b["name"], "ok": False, "always": b["always"], "error": b["error"]} if not b["ok"] else
                         {"name": b["name"], "ok": True, "model": b["model"], "temp": b["temp"], "generic": bool(b.get("generic")),
                          "used": nas_space(b)[0], "total": nas_space(b)[1], "web": b.get("web"),
@@ -747,7 +775,7 @@ def every(sec, fn, first=0):
 
 def start_readings():
     for sec, fn, first in ((10, do_pve, 0), (10, do_ups, 0), (60, do_nas, 0), (60, do_pbs, 0), (5, build, 1),
-                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (3, do_plex, 2), (30, do_services, 1), (21600, do_latest, 20), (600, do_updates, 25)):
+                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (3, do_plex, 2), (30, do_pihole, 2), (30, do_services, 1), (21600, do_latest, 20), (600, do_updates, 25)):
         every(sec, fn, first)
 
 
@@ -1034,6 +1062,8 @@ class Web(Base):
             change_config(lambda c: c.update(services=[v for v in c.get("services") or [] if v["id"] != a.get("id")]))
         elif what == "machine":
             save_machine(a)
+        elif what == "bar":
+            save_bar(a.get("key"), a.get("on") is True)
         elif what == "hide":
             save_hidden(a)
         elif what == "layout":
@@ -1185,6 +1215,34 @@ def connect_pbs(a):
     return f"Connected: {sum(s.get('ok', 0) for s in r['stores'])} verified backups in {len(r['stores'])} store{'s' if len(r['stores']) != 1 else ''}. The token can only read"
 
 
+def connect_pihole(a):
+    host, port = address(a.get("address"), 443)
+    if port == 80:
+        raise No("Use the secure address. It normally has port 443, so just leave the port out")
+    pw = str(a.get("password") or "").strip()
+    if len(pw) > 200 or not pw.isprintable():
+        raise No("The app password does not look right. Copy it again")
+    c, st = {"host": host, "port": port, "password": pw}, {}
+    try:
+        try:                                 # only to see its certificate: nothing is sent
+            src.pi_call({**c, "fp": "?"}, "GET", "/auth")
+        except src.PiError as exc:
+            if exc.why != "cert":
+                raise
+            c.update(fp=exc.fp, until=exc.until)
+        r = src.pi_read(c, st)
+    except src.PiError as exc:
+        raise No(str(exc) + (". Pi-hole must be version 6 or newer, with its secure web page on" if exc.why == "down" else "")) from None
+    forget("pihole")
+    _pi_state.update(st)
+    change_config(lambda x: x.update(pihole=c))
+    with _lock:
+        R["pihole"] = r
+    if a.get("bar") is True:
+        save_bar("pihole", True)
+    return f"Connected: {r['total']:,} queries, {r['pct']}% blocked"
+
+
 def _find_snmp(read, host, port, community):
     err = ""
     for ver in ("2c", "1"):
@@ -1251,7 +1309,7 @@ def connect_plex(a):
     return f"Connected to Plex: {len(now)} watching now"
 
 
-CONNECT = {"pve": connect_pve, "pbs": connect_pbs, "ups": connect_ups, "nas": connect_nas, "plex": connect_plex}
+CONNECT = {"pve": connect_pve, "pbs": connect_pbs, "ups": connect_ups, "nas": connect_nas, "plex": connect_plex, "pihole": connect_pihole}
 
 
 def forget(what):
@@ -1264,6 +1322,9 @@ def forget(what):
         elif what == "pbs":
             _pbs_state.clear()
             R["pbs"] = None
+        elif what == "pihole":
+            _pi_state.clear()
+            R["pihole"] = None
         elif what in ("ups", "plex"):
             R[what] = None
             _plex_at["t"] = 0
@@ -1274,10 +1335,14 @@ def disconnect(what):
         if what == "pve":
             for k in ("pve_url", "pve_token_id", "pve_token_secret", "pve_fingerprint", "pve_node"):
                 c.pop(k, None)
-        elif what in ("pbs", "ups", "plex"):
+        elif what in ("pbs", "ups", "plex", "pihole"):
             c.pop(what, None)
         else:
             c["nas"] = [b for b in c.get("nas") or [] if b["name"] != what]
+    old = config().get("pihole")
+    if what == "pihole" and old and _pi_state.get("sid"):      # log out over there too
+        with contextlib.suppress(src.PiError):
+            src.pi_call(old, "DELETE", "/auth", _pi_state["sid"], timeout=4)
     change_config(go)
     forget(what)
 
@@ -1287,6 +1352,7 @@ def connections():
     c = config()
     return {"pve": {"at": c["pve_url"].removeprefix("https://"), "token": c["pve_token_id"]} if pve_ready(c) else None,
             "pbs": {"at": f"{c['pbs']['host']}:{c['pbs']['port']}", "token": c["pbs"]["token"]} if c.get("pbs") else None,
+            "pihole": {"at": c["pihole"]["host"] + (f":{c['pihole']['port']}" if c["pihole"]["port"] != 443 else "")} if c.get("pihole") else None,
             "ups": {"at": c["ups"]["host"]} if c.get("ups") else None, "plex": {"at": c["plex"]} if c.get("plex") else None,
             "nas": [{"name": b["name"], "at": b["host"], "always": bool(b.get("always")), "web": b.get("web") or ""} for b in c.get("nas") or []]}
 
@@ -1339,6 +1405,21 @@ def save_layout(a):
                 raise No("That did not look right")
         out[part] = d
     change_config(lambda c: c.update(layout=out) if any(out.values()) else c.pop("layout", None))
+
+
+BAR = ("proxmox", "power", "backup", "pihole", "plex", "storage")
+
+
+def bar(cfg):
+    """What you have chosen to see in the bar at the top."""
+    b = cfg.get("bar")
+    return [k for k in BAR if k in b] if isinstance(b, list) else ["power"]
+
+
+def save_bar(k, on):
+    if k not in BAR:
+        raise No("Unknown item")
+    change_config(lambda c: c.update(bar=[x for x in BAR if (on if x == k else x in bar(c))]))
 
 
 def save_hidden(a):
@@ -1503,6 +1584,7 @@ def cli_show():
     line(pve_ready(c), "Proxmox", f"{c['pve_url']}  ({c['pve_token_id']})" if pve_ready(c) else "not connected")
     line(c.get("pbs"), "Backup server", f"{c['pbs']['host']}:{c['pbs']['port']}" if c.get("pbs") else "not connected (optional)")
     line(c.get("ups"), "UPS", c["ups"]["host"] if c.get("ups") else "not connected (optional)")
+    line(c.get("pihole"), "Pi-hole", c["pihole"]["host"] if c.get("pihole") else "not connected (optional)")
     line(c.get("plex"), "Plex", c.get("plex") or "not connected (optional)")
     for b in c.get("nas") or []:
         line(True, "NAS", f"{b['name']}  {b['host']}{'' if b.get('always') else '  (may be switched off)'}")

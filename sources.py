@@ -5,6 +5,7 @@ and a NAS, and one question to Plex: what is playing. There is no code here that
 
 Most of it comes from MorphyDK's Homelab Dashboard. Python standard library only.
 """
+import calendar
 import hashlib
 import http.client
 import json
@@ -407,6 +408,91 @@ def pbs_get(c, path, timeout=20):
         raise PbsError("api", "That does not look like a Proxmox Backup Server") from None
     finally:
         conn.close()
+
+
+# ---- Pi-hole 6 and newer
+
+class PiError(Exception):
+    """why: down, auth, cert (the certificate differs: fp and until belong to the new one), api"""
+    def __init__(self, why, text, fp=None, until=0):
+        super().__init__(text)
+        self.why, self.fp, self.until = why, fp, until
+
+
+def cert_until(der):
+    """When does a certificate run out? Reads the two dates that stand next to each other in it. 0 = not known."""
+    m = re.search(rb"(?:\x17\x0d\d{12}Z|\x18\x0f\d{14}Z)(\x17\x0d(\d{12})Z|\x18\x0f(\d{14})Z)", der)
+    if not m:
+        return 0
+    d = m.group(3) or (b"20" if m.group(2) < b"50" else b"19") + m.group(2)
+    return calendar.timegm(time.strptime(d.decode(), "%Y%m%d%H%M%S"))
+
+
+def pi_call(c, method, path, sid=None, body=None, timeout=8):
+    """One question to Pi-hole. The certificate must be the remembered one, otherwise the password is never sent."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    conn = http.client.HTTPSConnection(c["host"], int(c["port"]), context=ctx, timeout=timeout)
+    try:
+        conn.connect()
+        der = conn.sock.getpeercert(binary_form=True)
+        fp = ":".join(f"{b:02X}" for b in hashlib.sha256(der).digest())
+        if fp != c.get("fp"):
+            raise PiError("cert", "The certificate of Pi-hole has changed. If you did that yourself, connect Pi-hole again in Connections", fp, cert_until(der))
+        conn.request(method, "/api" + path, json.dumps(body) if body is not None else None,
+                     {"Accept": "application/json", **({"Content-Type": "application/json"} if body is not None else {}), **({"X-FTL-SID": sid} if sid else {})})
+        r = conn.getresponse()
+        raw = r.read(2 * 1024 * 1024)
+        if r.status == 204:
+            return {}
+        if r.status == 401:
+            raise PiError("auth", "Pi-hole says no: the app password is wrong, or a new one has been made")
+        if r.status == 429:
+            raise PiError("busy", "Pi-hole has too many logins right now. Wait a few minutes")
+        if r.status == 400 and path == "/auth":
+            raise PiError("auth", "Pi-hole wants a code from your phone. Use an app password instead, it needs no code")
+        if r.status == 404:
+            raise PiError("api", "This does not look like Pi-hole 6 or newer. Older versions can't be connected")
+        if r.status >= 400:
+            raise PiError("api", f"Pi-hole answered with error {r.status}")
+        return json.loads(raw)
+    except ssl.SSLError as exc:
+        raise PiError("down", f"No secure connection to {c['host']}:{c['port']} ({exc.reason or exc})") from None
+    except (OSError, http.client.HTTPException) as exc:
+        raise PiError("down", f"No answer from {c['host']}:{c['port']} ({exc})") from None
+    except ValueError:
+        raise PiError("api", "That does not look like Pi-hole 6 or newer") from None
+    finally:
+        conn.close()
+
+
+def pi_login(c):
+    s = pi_call(c, "POST", "/auth", body={"password": c.get("password") or ""}).get("session") or {}
+    if not s.get("valid"):
+        raise PiError("auth", "Pi-hole says no: the app password is wrong")
+    return s.get("sid")                      # empty when Pi-hole has no password at all
+
+
+def pi_read(c, st):
+    """The numbers of the last 24 hours. st keeps one login alive, so Pi-hole is not filled up with new ones."""
+    for again in (True, False):
+        if "sid" not in st:
+            st["sid"] = pi_login(c)
+        try:
+            s = pi_call(c, "GET", "/stats/summary", st["sid"])
+            b = pi_call(c, "GET", "/dns/blocking", st["sid"])
+            break
+        except PiError as exc:
+            st.pop("sid", None)
+            if exc.why != "auth" or not again:
+                raise
+    q, g, k = s.get("queries") or {}, s.get("gravity") or {}, s.get("clients") or {}
+    if "total" not in q:
+        raise PiError("api", "That does not look like Pi-hole 6 or newer")
+    return {"ok": True, "total": int(q["total"]), "blocked": int(q.get("blocked") or 0), "pct": round(float(q.get("percent_blocked") or 0), 1),
+            "clients": int(k.get("active") or 0), "lists": int(g.get("domains_being_blocked") or 0), "upd": int(g.get("last_update") or 0),
+            "on": b.get("blocking") == "enabled"}
 
 
 _PBS_JOBS = {"verificationjob": "Verify job", "verify": "Verify", "syncjob": "Sync job", "sync": "Sync", "prunejob": "Prune job",

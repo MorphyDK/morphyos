@@ -12,6 +12,7 @@
 - Every machine on your Proxmox host: processor, memory, disk, address and last backup
 - Backups, also from Proxmox Backup Server
 - Storage, Synology and other NAS boxes, and a UPS with a network card
+- Pi-hole: queries, what is blocked, and how many are on the lists
 - Who is watching Plex, what they watch and how much is left
 - The Plex box comes alive when somebody watches: straight from the server at home, by satellite away from home. Animations can be turned off in Settings
 - History: what stopped, when it came back, and power cuts
@@ -46,6 +47,12 @@ Drag the icons and the boxes where you want them. MorphyOS shows where they land
 
 On a phone the icons keep their own order.
 
+### The menu bar
+
+The bar at the top can show small versions of Proxmox, Power, Backup, Pi-hole, Plex and Storage. Turn each one on or off in the MorphyOS menu under **Menu bar**, or on its page in Connections. Click on one to open it. If there is not enough room, the small numbers go first.
+
+![The menu bar and Pi-hole](docs/bar.jpg)
+
 ## Storage
 
 Every NAS is an icon on the desktop. Open it to see its drives, and click a drive for its health, model and temperature.
@@ -71,7 +78,7 @@ Everything else is in the **MorphyOS menu** in the top left corner:
 
 - **Getting started:** the short guide, whenever you want it
 - **Connections:** what MorphyOS looks at. Every page tells you what to do on the other side first
-  - **API connection:** Proxmox Host and Proxmox Backup Server
+  - **API connection:** Proxmox Host, Proxmox Backup Server and Pi-hole 6 or newer
   - **SNMP connection:** a UPS with a network card, and NAS boxes
   - **Plex connection:** who is watching
 - **Services:** your own icons, such as a router, a website or a program in Docker. Add and manage them here, and remove what you don't want on the desktop. MorphyOS can tell you if one stops answering
@@ -184,6 +191,7 @@ You never need the words for the update and restart buttons, or to paste the lin
 ## Safety
 
 - It refuses a Proxmox or backup token that can do more than read
+- For Pi-hole, MorphyOS uses an app password, which can't change the settings of Pi-hole. It only asks for numbers, and only over https. Pi-hole renews its own certificate every 47 days, and MorphyOS accepts a new one only in the last ten days of the old one
 - For Plex, MorphyOS gets a key that can run one small script and nothing else (`plex.sh`). Whatever it asks for, the answer is what is playing. The token of Plex never leaves its own machine
 - The certificates of Proxmox and the backup server are remembered. If one changes, MorphyOS stops and tells you, before it sends the token
 - Your password is only ever sent over https, and five wrong tries lock the login for a minute
@@ -202,7 +210,7 @@ The three wallpapers are not photos. They are computed from scratch by `tools/wa
 
 ## The plan
 
-1. **More:** two-factor login, Pi-hole, messages on your phone, more than one Proxmox host
+1. **More:** two-factor login, messages on your phone, more than one Proxmox host
 2. **1.0:** when it has run well at home for a while
 
 ## Made by
