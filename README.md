@@ -20,7 +20,7 @@ On a phone it becomes a home screen with full-screen pages.
 
 ## The lighthouse
 
-The light in the wallpaper shows how your homelab is doing.
+The light in the lighthouse shows how your homelab is doing.
 
 | Light | Meaning |
 |---|---|
@@ -29,6 +29,8 @@ The light in the wallpaper shows how your homelab is doing.
 | Red | Something is down |
 
 ![The lock screen](docs/lock.jpg)
+
+The three wallpapers (northern lights, dusk and moonlight) are not photos. They are computed from scratch by `tools/wallpaper.c`: mountains, sea, reflections and aurora.
 
 ## The plan
 
