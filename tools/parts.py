@@ -1,5 +1,5 @@
-"""The small pictures on the desktop: processor, memory, lightning bolt, safe, house and satellite. Made with Blender.
-    pip install bpy ; python3 parts.py cpu|ram|bolt|safe|house|satellite out.png HEIGHT SAMPLES"""
+"""The small pictures on the desktop: processor, memory, lightning bolt, safe, house, server and satellite. Made with Blender.
+    pip install bpy ; python3 parts.py cpu|ram|bolt|safe|house|house-dark|server|satellite out.png HEIGHT SAMPLES"""
 import sys, math, random, bpy
 from mathutils import Vector
 what, out, H, SPP = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
@@ -78,9 +78,9 @@ elif what == "bolt":
     P = [(1.0, 5.2), (-2.75, -.55), (-.35, -.55), (-1.55, -5.2), (2.85, 1.15), (.35, 1.15), (2.6, 5.2)]
     poly(P, 0, .9, b, .26); c = sum(x for x, _ in P) / 7, sum(y for _, y in P) / 7
     poly([(c[0] + (x - c[0]) * .5 - .02, c[1] + (y - c[1]) * .7) for x, y in P], .86, .09, core, .04); tilt = 16; size = 11.4; asp = .66; spin = -6
-elif what == "house":
+elif what.startswith("house"):
     red = mat("red", (.42, .035, .025), 0, .55, bump=.15, scale=12); white = mat("white", (.85, .87, .9), 0, .5); roof = mat("roof", (.035, .045, .06), .2, .5, bump=.3, scale=16)
-    warm = mat("warm", (1, .55, .18), 0, .4, glow=2.2, glowcol=(1, .42, .06)); wood = mat("wood", (.09, .05, .03), 0, .6); st = mat("st", (.75, .78, .82), 1, .3)
+    warm = mat("warm", (1, .55, .18), 0, .4, glow=2.2, glowcol=(1, .42, .06)) if what == "house" else mat("glass", (.02, .035, .06), .1, .12, coat=1); wood = mat("wood", (.09, .05, .03), 0, .6); st = mat("st", (.75, .78, .82), 1, .3)
     me = bpy.data.meshes.new("h"); a, b, h, t = 3.0, 2.2, 2.7, 4.7
     me.from_pydata([(-a, -b, 0), (a, -b, 0), (a, b, 0), (-a, b, 0), (-a, -b, h), (a, -b, h), (a, b, h), (-a, b, h), (-a, 0, t), (a, 0, t)], [], [(3, 2, 1, 0), (0, 1, 5, 4), (2, 3, 7, 6), (1, 2, 6, 9, 5), (3, 0, 4, 8, 7), (4, 5, 9, 8), (6, 7, 8, 9)])
     o = bpy.data.objects.new("h", me); S.collection.objects.link(o); o.data.materials.append(red)
@@ -93,6 +93,15 @@ elif what == "house":
     box(a + .04, 0, 1.0, .12, 1.3, 1.25, white, .03); box(a + .09, 0, 1.12, .1, 1.05, 1.0, warm); box(-1.7, .9, 3.2, .62, .62, 1.9, wood, .05)
     bpy.ops.mesh.primitive_uv_sphere_add(radius=1.05, location=(1.75, -.35, 5.75), segments=48, ring_count=24); d_ = bpy.context.object; d_.scale = (1, 1, .32); d_.rotation_euler = (math.radians(52), 0, math.radians(-34)); fin(d_, st); cyl(1.75, -.1, 4.3, .07, 1.2, st)
     spin = -28; tilt = 62; size = 13.4
+elif what == "server":
+    case = mat("case", (.045, .055, .07), .7, .36, coat=.3); face = mat("face", (.012, .015, .02), .3, .42); bay = mat("bay", (.10, .12, .15), .8, .3); st = mat("st", (.62, .66, .72), 1, .26); on = mat("on", (.1, 1, .5), 0, .3, glow=5, glowcol=(.08, 1, .42)); amb = mat("amb", (1, .55, .05), 0, .3, glow=4, glowcol=(1, .45, .02))
+    box(0, 0, 0, 5.2, 5.6, 7.6, case, .22); box(0, -2.78, .35, 4.6, .12, 6.9, face, .05)
+    for u in range(4):
+        z = .55 + u * 1.68; box(0, -2.86, z, 4.35, .14, 1.5, case, .05)
+        for i in range(4): box(-1.62 + i * .8, -2.96, z + .16, .7, .12, 1.18, bay, .04); box(-1.62 + i * .8, -3.03, z + .3, .5, .08, .12, st, .02)
+        box(1.72, -2.96, z + .92, .2, .1, .2, on, .03); box(1.72, -2.96, z + .5, .2, .1, .2, amb if u % 2 else on, .03)
+    for x in (-2, 2): box(x, -2, -.25, .7, .7, .25, face, .05); box(x, 2, -.25, .7, .7, .25, face, .05)
+    spin = 30; tilt = 66; size = 11.6
 elif what == "satellite":
     foil = mat("foil", (1, .60, .16), 1, .26, bump=.7, scale=5); cell = mat("cell", (.012, .05, .24), .3, .18, coat=1); line = mat("line", (.7, .75, .82), 1, .3); st = mat("st", (.84, .86, .9), 1, .22); led = mat("led", (1, .15, .1), 0, .3, glow=6)
     box(0, 0, -1, 1.9, 1.9, 2.4, foil, .1); cyl(0, 0, 1.4, .75, .35, st, .06)
@@ -123,7 +132,7 @@ for o in list(S.collection.objects):
     if o.type == "MESH": o.parent = piv
 piv.rotation_euler = (0, 0, math.radians(spin))
 d = size * 85 / 24
-t = math.radians(tilt); T = Vector((0, 0, {"safe": 1.6, "house": 2.6}.get(what, .3))); co.location = T + Vector((0, -d * math.sin(t), d * math.cos(t))); co.rotation_euler = (T - co.location).to_track_quat("-Z", "Y").to_euler()
+t = math.radians(tilt); T = Vector((0, 0, {"safe": 1.6, "house": 2.6, "house-dark": 2.6, "server": 3.7}.get(what, .3))); co.location = T + Vector((0, -d * math.sin(t), d * math.cos(t))); co.rotation_euler = (T - co.location).to_track_quat("-Z", "Y").to_euler()
 
 def area(loc, w, h, e, col=(1, 1, 1)):
     L = bpy.data.lights.new("a", "AREA"); L.shape = "RECTANGLE"; L.size = w; L.size_y = h; L.energy = e * (.4 if what == "bolt" else 1); L.color = col

@@ -607,7 +607,8 @@ def plex_view(cfg):
     ip = src.ip_of(cfg["plex"])
     gid = next((g["id"] for g in R["guests"] if ip in (R["ips"].get(str(g["id"])) or [])), None) or \
         next((g["id"] for g in R["guests"] if "plex" in g["name"].lower()), None)
-    return {"id": gid, "now": R["plex"]["now"] if R["plex"] else []} if gid else None
+    fresh = R["plex"] and time.time() - _plex_at["t"] < 90      # an old answer is never shown as what happens now
+    return {"id": gid, "now": R["plex"]["now"] if fresh else None, "wait": not fresh} if gid else None
 
 
 def every(sec, fn, first=0):
@@ -713,7 +714,8 @@ def tls_daily(_cfg):
 FILES = {"/wallpapers/aurora.jpg": "image/jpeg", "/wallpapers/dusk.jpg": "image/jpeg", "/wallpapers/moon.jpg": "image/jpeg",
          "/fonts/onest.woff2": "font/woff2", "/fonts/onest-ext.woff2": "font/woff2", "/fonts/jetbrains-mono.woff2": "font/woff2",
          "/icon.png": "image/png", "/pictures/cpu.webp": "image/webp", "/pictures/ram.webp": "image/webp",
-         "/pictures/bolt.webp": "image/webp", "/pictures/house.webp": "image/webp", "/pictures/satellite.webp": "image/webp", "/pictures/safe.webp": "image/webp", "/wallpapers/drives/hdd.webp": "image/webp", "/wallpapers/drives/nvme.webp": "image/webp"}
+         "/pictures/bolt.webp": "image/webp", "/pictures/house.webp": "image/webp",
+         "/pictures/house-dark.webp": "image/webp", "/pictures/server.webp": "image/webp", "/pictures/satellite.webp": "image/webp", "/pictures/safe.webp": "image/webp", "/wallpapers/drives/hdd.webp": "image/webp", "/wallpapers/drives/nvme.webp": "image/webp"}
 MANIFEST = json.dumps({"name": "MorphyOS", "short_name": "MorphyOS", "start_url": "/", "display": "standalone", "background_color": "#07101f",
                        "theme_color": "#07101f", "icons": [{"src": "/icon.png", "sizes": "512x512", "type": "image/png"}]}).encode()
 _html = {}
@@ -729,7 +731,7 @@ def desktop():
         page = re.sub(r"<title>.*?</title>\n<meta name=\"claude:search\"[^>]*>", '<title>MorphyOS</title>\n<link rel="manifest" href="manifest.json">\n<link rel="icon" href="icon.png">\n'
                       '<link rel="apple-touch-icon" href="icon.png">\n<meta name="apple-mobile-web-app-title" content="MorphyOS">\n<meta name="theme-color" content="#07101f">', page, count=1)
         sha = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(s.encode()).digest()).decode() + "'" for s in re.findall(r"<script>(.*?)</script>", page, re.S))
-        _html.update(stamp=stamp, page=page.encode(), csp=f"default-src 'none'; script-src {sha}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; "
+        _html.update(stamp=stamp, page=page.encode(), csp=f"default-src 'none'; script-src {sha}; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; "
                      "connect-src 'self'; manifest-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'")
     return _html["page"], _html["csp"]
 

@@ -13,7 +13,7 @@
 - Backups, also from Proxmox Backup Server
 - Storage, Synology and other NAS boxes, and a UPS with a network card
 - Who is watching Plex, what they watch and how much is left
-- A globe, a satellite and a little house when somebody watches Plex away from home. Animations can be turned off in Settings
+- The Plex box comes alive when somebody watches: straight from the server at home, by satellite away from home. Animations can be turned off in Settings
 - History: what stopped, when it came back, and power cuts
 - A terminal with a fixed list of words. It is not a shell, so it can never do more than the windows
 
@@ -70,7 +70,7 @@ Later, type `morphyos` in the container to update it, or to connect the backup s
 
 Open `index.html` from this repository in a browser. Then it is a preview with made-up data.
 
-The three wallpapers are not photos. They are computed from scratch by `tools/wallpaper.c`: mountains, sea, reflections and northern lights. The drives, the chips, the lightning bolt, the safe, the satellite and the house are our own 3D models, made with Blender by `tools/drives.py` and `tools/parts.py`. The coastlines on the globe come from Natural Earth, which is in the public domain. The fonts are Onest and JetBrains Mono, see `fonts/LICENSE.txt`.
+The three wallpapers are not photos. They are computed from scratch by `tools/wallpaper.c`: mountains, sea, reflections and northern lights. The drives, the chips, the lightning bolt, the safe, the server, the satellite and the house are our own 3D models, made with Blender by `tools/drives.py` and `tools/parts.py`. The fonts are Onest and JetBrains Mono, see `fonts/LICENSE.txt`.
 
 ## The plan
 
