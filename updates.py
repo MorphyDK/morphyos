@@ -11,7 +11,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-SCRIPT_V = 3
+SCRIPT_V = 4
 IPV4 = re.compile(r"\d{1,3}(\.\d{1,3}){3}")
 
 

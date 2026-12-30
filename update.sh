@@ -99,7 +99,7 @@ reboot_needed() {
 
 case "${SSH_ORIGINAL_COMMAND:-}" in
   hello)
-    echo "morphyos-update 3" ;;
+    echo "morphyos-update 4" ;;
   check)
     # Read-only: refreshes the package lists and COUNTS waiting updates. Installs nothing.
     exec 9>/run/homelab-dashboard-update.lock
@@ -156,7 +156,7 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
     nohup setsid sh -c 'sleep 2; systemctl reboot || reboot' >/dev/null 2>&1 </dev/null &
     exit 0 ;;
   selfupdate)
-    tmp="$(mktemp)"; url=https://raw.githubusercontent.com/MorphyDK/morphyos/main/update.sh
+    tmp="$(mktemp)"; url=https://raw.githubusercontent.com/MorphyDK/morphyos/main/machines/update.sh
     if command -v curl >/dev/null 2>&1; then curl -fsSL -m 60 "$url" -o "$tmp"; else wget -q -T 60 -O "$tmp" "$url"; fi || { rm -f "$tmp"; echo "Download failed"; exit 4; }
     head -n 1 "$tmp" | grep -q bash && grep -q "morphyos-update" "$tmp" && bash -n "$tmp" || { rm -f "$tmp"; echo "Unexpected file"; exit 5; }
     bash "$tmp" --refresh; rc=$?; rm -f "$tmp"; exit $rc ;;

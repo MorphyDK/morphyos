@@ -465,7 +465,7 @@ def do_services(cfg):
 
 
 REPO_VERSION = "https://raw.githubusercontent.com/MorphyDK/morphyos/main/VERSION"
-REPO_CHANGES = "https://raw.githubusercontent.com/MorphyDK/morphyos/main/changes.json"
+REPO_CHANGES = ("https://raw.githubusercontent.com/MorphyDK/morphyos/main/app/changes.json", "https://raw.githubusercontent.com/MorphyDK/morphyos/main/changes.json")
 
 
 def _ver(v):
@@ -509,8 +509,10 @@ def do_latest(_cfg):
     if re.fullmatch(r"\d+\.\d+\.\d+", v):
         R["latest"] = v
     if newer() and (R["coming"] or [{}])[0].get("v") != v:
-        with contextlib.suppress(OSError, ValueError), urllib.request.urlopen(REPO_CHANGES, timeout=15) as fh:
-            R["coming"] = [e for e in changes_ok(json.loads(fh.read(200_000))) if _ver(version()) < _ver(e["v"]) <= _ver(v)]
+        for url in REPO_CHANGES:
+            with contextlib.suppress(OSError, ValueError), urllib.request.urlopen(url, timeout=15) as fh:
+                R["coming"] = [e for e in changes_ok(json.loads(fh.read(200_000))) if _ver(version()) < _ver(e["v"]) <= _ver(v)]
+                break
 
 
 def newer():
@@ -1830,7 +1832,7 @@ def my_line(script, key, towards):
             me = sock.getsockname()[0]
     except OSError:
         raise No(f"{towards} was not found") from None
-    return f'bash -c "$(curl -fsSL https://raw.githubusercontent.com/MorphyDK/morphyos/main/{script})" _ {me} \'{key}\''
+    return f'bash -c "$(curl -fsSL https://raw.githubusercontent.com/MorphyDK/morphyos/main/machines/{script})" _ {me} \'{key}\''
 
 
 def shell_change(what, a, sid):

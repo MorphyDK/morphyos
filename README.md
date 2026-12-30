@@ -208,9 +208,9 @@ Your other keys, your programs and your data are never touched. If MorphyOS had 
 **By hand**, for example if MorphyOS is gone: run these as root on the machine. The first one stops updates, the second one stops the terminal key, and the third one is only for Plex:
 
 ```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/MorphyDK/morphyos/main/update.sh)" _ --remove
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/MorphyDK/morphyos/main/shell.sh)" _ --remove
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/MorphyDK/morphyos/main/plex.sh)" _ --remove
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/MorphyDK/morphyos/main/machines/update.sh)" _ --remove
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/MorphyDK/morphyos/main/machines/shell.sh)" _ --remove
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/MorphyDK/morphyos/main/machines/plex.sh)" _ --remove
 ```
 
 ## Logging in with the Terminal
@@ -248,14 +248,14 @@ You never need the words for the update and restart buttons, or to paste the lin
 
 - It refuses a Proxmox or backup token that can do more than read. The token for screens is a separate one, and may only have `VM.Console`
 - For Pi-hole, MorphyOS uses an app password, which can't change the settings of Pi-hole. It only asks for numbers, over https. If a firewall only lets port 80 through, you can choose to connect without encryption, and MorphyOS tells you what that means. Pi-hole renews its own certificate every 47 days, and MorphyOS accepts a new one only in the last ten days of the old one
-- For Plex, MorphyOS gets a key that can run one small script and nothing else (`plex.sh`). Whatever it asks for, the answer is what is playing. The token of Plex never leaves its own machine
+- For Plex, MorphyOS gets a key that can run one small script and nothing else (`machines/plex.sh`). Whatever it asks for, the answer is what is playing. The token of Plex never leaves its own machine
 - The certificates of Proxmox and the backup server are remembered. If one changes, MorphyOS stops and tells you, before it sends the token
 - Your password is only ever sent over https, and five wrong tries lock the login for a minute
 - The web page can change the settings of MorphyOS itself. Connections, setting up updates and opening a terminal also ask for your password again
 - **The terminal** runs the ordinary `ssh`. The machine itself asks who you are, and MorphyOS never saves or logs what you type. It only opens to machines that Proxmox knows, never to the Proxmox host, and every login is in the history. The optional terminal key is locked with your own words, which are asked for every time (`shell.sh`)
 - Real logos are fetched from GitHub by MorphyOS, never by your browser. GitHub can then see which logos your address asks for, but nothing else. Turn them off in Settings if you don't want that
 - Tokens and SNMP communities can be written, but never read back
-- For updates, a machine gets one script that knows nine words: hello, check, count, run, reboot, selfupdate, tidy, remove and removeall (`update.sh`). The key can run that script and nothing else, only from the address of MorphyOS. The Proxmox host is refused
+- For updates, a machine gets one script that knows nine words: hello, check, count, run, reboot, selfupdate, tidy, remove and removeall (`machines/update.sh`). The key can run that script and nothing else, only from the address of MorphyOS. The Proxmox host is refused
 - An update of MorphyOS itself always comes from this repository, and is done by a separate part of the system
 - It runs as its own user without root rights, and uses nothing but Python's standard library, openssl and ssh. The terminal window is [xterm.js](https://github.com/xtermjs/xterm.js), see `lib/LICENSE.txt`. The screen of a virtual machine is drawn by [noVNC](https://github.com/novnc/noVNC) 1.7.0 (MPL 2.0, not changed, only packed into one file), see `lib/LICENSE-novnc.txt`
 

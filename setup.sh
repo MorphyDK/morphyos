@@ -118,26 +118,35 @@ do_install(){
   ok "ready"
 
   step "Get MorphyOS"
-  local tmp new; tmp="$(mktemp -d)"
+  local tmp; tmp="$(mktemp -d)"
   if ! curl -fsSL --max-time 120 "https://codeload.github.com/$REPO/tar.gz/refs/heads/main" -o "$tmp/m.tar.gz"; then
     err "Could not download from github.com/$REPO"; rm -rf "$tmp"; return 1
   fi
   mkdir "$tmp/x"; tar xzf "$tmp/m.tar.gz" -C "$tmp/x" --strip-components=1 --no-same-owner || { err "The download is damaged. Try again"; rm -rf "$tmp"; return 1; }
-  local f
+  # The new version knows best how it wants to be installed, so its own setup does the rest. Files can then
+  # move around on GitHub without anybody getting stuck on an old version.
+  [[ -f "$tmp/x/setup.sh" ]] && bash -n "$tmp/x/setup.sh" || { err "The download is incomplete. Try again"; rm -rf "$tmp"; return 1; }
+  local rc; AUTO="${AUTO:-}" bash "$tmp/x/setup.sh" --from "$tmp/x"; rc=$?
+  rm -rf "$tmp"; return $rc
+}
+
+# The second half, run by the new version from the folder it was downloaded to
+do_files(){
+  local x="$1" new f
   for f in server.py sources.py updates.py shell.py screen.py backup.py changes.json index.html welcome.html setup.sh VERSION icon.png wallpapers fonts lib; do
-    [[ -e "$tmp/x/$f" ]] || { err "The download is incomplete ($f is missing)"; rm -rf "$tmp"; return 1; }
+    [[ -e "$x/$f" ]] || { err "The download is incomplete ($f is missing)"; return 1; }
   done
-  python3 -m py_compile "$tmp/x/server.py" "$tmp/x/sources.py" "$tmp/x/updates.py" "$tmp/x/shell.py" "$tmp/x/screen.py" "$tmp/x/backup.py" || { err "The download is damaged. Try again"; rm -rf "$tmp"; return 1; }
-  ok "version $(cat "$tmp/x/VERSION")"
+  python3 -m py_compile "$x"/*.py || { err "The download is damaged. Try again"; return 1; }
+  ok "version $(cat "$x/VERSION")"
 
   step "Install"
   id morphyos >/dev/null 2>&1 || useradd --system --home-dir "$STATE" --no-create-home --shell /usr/sbin/nologin morphyos
   install -d -m 0700 -o morphyos -g morphyos "$STATE"
   new="$APP.new"; rm -rf "$new"; install -d -m 0755 "$new"
-  for f in "$tmp/x"/*; do                  # everything except the parts that are only for GitHub
-    case "${f##*/}" in docs|tools|README.md|__pycache__) ;; *) cp -r "$f" "$new/" ;; esac
+  for f in "$x"/*; do                  # everything except the parts that are only for GitHub
+    case "${f##*/}" in docs|tools|machines|README.md|__pycache__) ;; *) cp -r "$f" "$new/" ;; esac
   done
-  rm -rf "$tmp"; chown -R root:root "$new"; chmod -R u=rwX,go=rX "$new"; chmod 0755 "$new/setup.sh"
+  chown -R root:root "$new"; chmod -R u=rwX,go=rX "$new"; chmod 0755 "$new/setup.sh"
   rm -rf "$APP.old"; [[ -d "$APP" ]] && mv "$APP" "$APP.old"
   mv "$new" "$APP"
   ln -sfn "$APP/setup.sh" /usr/local/bin/morphyos
@@ -253,7 +262,7 @@ do_plex(){
 
    $(echo -e "${B}Log in to the Plex machine as root${N} and paste this line there. It is one long line:")
 
-$(echo -e "${G}")bash -c "\$(curl -fsSL https://raw.githubusercontent.com/$REPO/main/plex.sh)" _ $(address) '$key'$(echo -e "${N}")
+$(echo -e "${G}")bash -c "\$(curl -fsSL https://raw.githubusercontent.com/$REPO/main/machines/plex.sh)" _ $(address) '$key'$(echo -e "${N}")
 
    It adds one small script that answers "what is playing", and a key that can run
    that script and nothing else, only from this address. Plex is not changed or restarted.
@@ -298,6 +307,7 @@ do_remove(){
 
 # ------------------------------------------------------------------ menu
 
+if [[ "${1:-}" == "--from" ]]; then [[ -f "${2:-}/VERSION" ]] || exit 1; do_files "$2"; exit $?; fi
 if [[ "${1:-}" == "--update" ]]; then AUTO=1; installed || exit 1; do_install; exit $?; fi
 # updated from a version that could not update from the web page yet: add that part now
 installed && [[ ! -f /etc/systemd/system/morphyos-update.path ]] && unit
