@@ -22,6 +22,8 @@ On a phone it becomes a home screen with full-screen pages:
 
 <img src="docs/phone.jpg" width="260" alt="MorphyOS on a phone">
 
+A **red number** on an icon is updates that are waiting. A **yellow number with a play sign** on Plex is how many are watching.
+
 ## The lighthouse
 
 The light in the lighthouse shows how your homelab is doing.
