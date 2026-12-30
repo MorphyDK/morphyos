@@ -370,6 +370,9 @@ def do_services(cfg):
 REPO_VERSION = "https://raw.githubusercontent.com/MorphyDK/morphyos/main/VERSION"
 
 
+_asked = {"t": 0}
+
+
 def do_latest(_cfg):
     """Is there a newer MorphyOS on GitHub? Nothing about you is sent."""
     with urllib.request.urlopen(REPO_VERSION, timeout=15) as fh:
@@ -1041,6 +1044,13 @@ class Web(Base):
                 return None
             set_password(a.get("new"))
             return self.json({"ok": True}, extra=[("Set-Cookie", f"{COOKIE}={session_new()}; Max-Age={SESSION}; {flags}")])
+        elif what == "latest":
+            if time.time() - _asked["t"] > 20:
+                _asked["t"] = time.time()
+                try:
+                    do_latest(None)
+                except OSError:
+                    raise No("GitHub does not answer right now") from None
         elif what == "update":
             ask_update()
         else:
