@@ -1,0 +1,582 @@
+"""MorphyOS - where the numbers come from.
+
+Everything in this file only READS: GET against Proxmox and Proxmox Backup Server, and SNMP GET against a UPS
+and a NAS. There is no code here that can start, stop, change or delete anything.
+
+Most of it comes from MorphyDK's Homelab Dashboard. Python standard library only.
+"""
+import hashlib
+import http.client
+import json
+import os
+import re
+import socket
+import ssl
+import time
+import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
+
+TIMEOUT = 8
+
+
+def ip_of(host):
+    try:
+        return socket.gethostbyname(host)
+    except OSError:
+        return None
+
+
+# ---------------------------------------------------------------- SNMP: a tiny reader (GET and GETNEXT only)
+
+def _ber_len(n):
+    if n < 0x80:
+        return bytes([n])
+    b = n.to_bytes((n.bit_length() + 7) // 8, "big")
+    return bytes([0x80 | len(b)]) + b
+
+def _tlv(tag, body):
+    return bytes([tag]) + _ber_len(len(body)) + body
+
+def _ber_int(v):
+    return _tlv(0x02, v.to_bytes(max(1, (v.bit_length() + 8) // 8), "big", signed=True))
+
+def _ber_oid(oid):
+    parts = [int(x) for x in oid.split(".")]
+    out = bytearray([parts[0] * 40 + parts[1]])
+    for p in parts[2:]:
+        chunk = [p & 0x7F]
+        p >>= 7
+        while p:
+            chunk.append(0x80 | (p & 0x7F))
+            p >>= 7
+        out += bytes(reversed(chunk))
+    return _tlv(0x06, bytes(out))
+
+def _ber_read(buf, i):
+    tag = buf[i]
+    n = buf[i + 1]
+    i += 2
+    if n & 0x80:
+        k = n & 0x7F
+        n = int.from_bytes(buf[i:i + k], "big")
+        i += k
+    return tag, buf[i:i + n], i + n
+
+def _oid_str(b):
+    parts = [b[0] // 40, b[0] % 40]
+    v = 0
+    for x in b[1:]:
+        v = (v << 7) | (x & 0x7F)
+        if not x & 0x80:
+            parts.append(v)
+            v = 0
+    return ".".join(map(str, parts))
+
+def snmp_get(host, port, community, version, oids, timeout=2.0, retries=1, _pdu=0xA0, _list=False):
+    """Returns {oid: value}. Values: int, str, or None (missing). Raises OSError on no answer.
+    Only GET and GETNEXT (reading) are ever sent - there is no SET in this code."""
+    ver = 0 if version == "1" else 1
+    reqid = int.from_bytes(os.urandom(3), "big")
+    binds = b"".join(_tlv(0x30, _ber_oid(o) + b"\x05\x00") for o in oids)
+    pdu = _tlv(_pdu, _ber_int(reqid) + _ber_int(0) + _ber_int(0) + _tlv(0x30, binds))
+    msg = _tlv(0x30, _ber_int(ver) + _tlv(0x04, community.encode()) + pdu)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(timeout)
+        sock.connect((host, port))
+        for _ in range(retries + 1):
+            sock.send(msg)
+            try:
+                while True:
+                    data = sock.recv(65535)
+                    _, body, _ = _ber_read(data, 0)
+                    _, _, i = _ber_read(body, 0)           # version
+                    _, _, i = _ber_read(body, i)           # community
+                    tag, pdu_b, _ = _ber_read(body, i)
+                    _, rid, j = _ber_read(pdu_b, 0)
+                    if int.from_bytes(rid, "big", signed=True) != reqid:
+                        continue                           # an old answer: wait for ours
+                    _, est, j = _ber_read(pdu_b, j)
+                    _, _, j = _ber_read(pdu_b, j)          # error index
+                    err = int.from_bytes(est, "big")
+                    if err:
+                        raise LookupError(err)
+                    _, vbl, _ = _ber_read(pdu_b, j)
+                    out, k = [], 0
+                    while k < len(vbl):
+                        _, vb, k = _ber_read(vbl, k)
+                        _, ob, m = _ber_read(vb, 0)
+                        vt, vv, _ = _ber_read(vb, m)
+                        if vt == 0x02:
+                            val = int.from_bytes(vv, "big", signed=True) if vv else 0
+                        elif vt in (0x41, 0x42, 0x43, 0x46):
+                            val = int.from_bytes(vv, "big") if vv else 0
+                        elif vt == 0x04:
+                            val = vv.decode("utf-8", "replace").strip("\x00 ").strip()
+                        else:
+                            val = None                     # NULL / noSuchObject / noSuchInstance / endOfMibView
+                        out.append((_oid_str(ob), val, vt))
+                    return out if _list else {o: v for o, v, _ in out}
+            except socket.timeout:
+                continue
+    raise OSError("no answer (check IP, community and that SNMP is on)")
+
+def snmp_walk(host, port, community, version, base, limit=400):
+    """Reads a whole SNMP table with GETNEXT. Returns [(oid, value)] under `base`."""
+    out, oid = [], base
+    while len(out) < limit:
+        try:
+            got = snmp_get(host, port, community, version, [oid], _pdu=0xA1, _list=True)
+        except LookupError:                                # v1: noSuchName = end of the MIB
+            break
+        if not got:
+            break
+        nxt, val, vt = got[0]
+        if vt == 0x82 or not nxt.startswith(base + "."):
+            break
+        out.append((nxt, val))
+        oid = nxt
+    return out
+
+
+# ---------------------------------------------------------------- UPS (standard UPS-MIB)
+
+_UPS_BASE = "1.3.6.1.2.1.33.1."
+UPS_OIDS = {
+    "maker": _UPS_BASE + "1.1.0", "model": _UPS_BASE + "1.2.0",
+    "batStatus": _UPS_BASE + "2.1.0", "secOnBat": _UPS_BASE + "2.2.0",
+    "minutes": _UPS_BASE + "2.3.0", "charge": _UPS_BASE + "2.4.0", "temp": _UPS_BASE + "2.7.0",
+    "inVolt": _UPS_BASE + "3.3.1.3.1", "source": _UPS_BASE + "4.1.0",
+    "load": _UPS_BASE + "4.4.1.5.1", "watts": _UPS_BASE + "4.4.1.4.1", "alarms": _UPS_BASE + "6.1.0",
+}
+
+
+def ups_read(host, port, community, version):
+    oids = list(UPS_OIDS.values())
+    try:
+        raw = snmp_get(host, port, community, version, oids)
+    except LookupError:
+        raw = {}                                           # SNMP v1: one missing OID fails all; ask one by one
+        for o in oids:
+            try:
+                raw.update(snmp_get(host, port, community, version, [o], retries=0))
+            except (LookupError, OSError):
+                raw[o] = None
+    v = {k: raw.get(o) for k, o in UPS_OIDS.items()}
+    src = v["source"]
+    on_bat = src == 5 or bool(v["secOnBat"])
+    return {
+        "ok": True, "maker": v["maker"] or "", "model": v["model"] or "",
+        "charge": v["charge"], "minutes": v["minutes"], "load": v["load"], "watts": v["watts"],
+        "inVolt": v["inVolt"], "temp": v["temp"], "alarms": v["alarms"] or 0,
+        "battery": {1: "unknown", 2: "normal", 3: "low", 4: "depleted"}.get(v["batStatus"], "unknown"),
+        "source": {3: "mains", 4: "bypass", 5: "battery", 6: "boost", 7: "buck"}.get(src, "mains" if not on_bat else "battery"),
+        "onBattery": on_bat, "secOnBattery": v["secOnBat"] or 0,
+    }
+
+
+# ---------------------------------------------------------------- NAS (Synology in full, others the standard part)
+
+_SYN = "1.3.6.1.4.1.6574."
+SYN_OIDS = {"status": _SYN + "1.1.0", "temp": _SYN + "1.2.0", "power": _SYN + "1.3.0",
+            "fan": _SYN + "1.4.1.0", "cpuFan": _SYN + "1.4.2.0", "model": _SYN + "1.5.1.0",
+            "dsm": _SYN + "1.5.3.0", "upgrade": _SYN + "1.5.4.0"}
+DISK_STATUS = {1: "normal", 2: "initialized", 3: "not initialized", 4: "system partition failed", 5: "crashed"}
+RAID_STATUS = {1: "normal", 2: "repairing", 3: "migrating", 4: "expanding", 5: "deleting", 6: "creating",
+               7: "raid syncing", 8: "raid parity checking", 9: "raid assembling", 10: "canceling",
+               11: "degraded", 12: "crashed", 13: "data scrubbing", 14: "raid deploying", 15: "raid undeploying",
+               16: "raid mount cache", 17: "raid unmount cache", 18: "raid expanding unfinished SHR",
+               19: "raid convert SHR to pool", 20: "raid migrate SHR1 to SHR2", 21: "raid unknown status"}
+_HR = "1.3.6.1.2.1.25.2.3.1"
+SKIP_MOUNTS = ("/boot", "/dev", "/proc", "/sys", "/run", "/tmp", "/var", "/etc", "/usr", "/snap", "/mnt/.ix", "/.")
+
+
+def _table(rows, base):
+    """[(oid, val)] -> {index: {column: val}}"""
+    t = {}
+    for oid, val in rows:
+        rest = oid[len(base) + 1:].split(".")
+        if len(rest) >= 2:
+            t.setdefault(rest[1], {})[int(rest[0])] = val
+    return t
+
+def syno_read(host, port, community, version):
+    raw = {}
+    try:
+        raw = snmp_get(host, port, community, version, list(SYN_OIDS.values()))
+    except LookupError:                                     # v1: one missing OID fails all; ask one by one
+        for o in SYN_OIDS.values():
+            try:
+                raw.update(snmp_get(host, port, community, version, [o], retries=0))
+            except (LookupError, OSError):
+                raw[o] = None
+    v = {k: raw.get(o) for k, o in SYN_OIDS.items()}
+    if v["status"] is None and v["model"] is None:
+        raise OSError("this does not look like a Synology (no Synology SNMP data)")
+    dbase, rbase = _SYN + "2.1.1", _SYN + "3.1.1"
+    disks = _table(snmp_walk(host, port, community, version, dbase), dbase)
+    raids = _table(snmp_walk(host, port, community, version, rbase), rbase)
+    return {
+        "ok": True, "model": v["model"] or "Synology", "dsm": v["dsm"] or "", "temp": v["temp"],
+        "status": "normal" if v["status"] == 1 else "failed" if v["status"] == 2 else "unknown",
+        "power": "normal" if v["power"] in (1, None) else "failed",
+        "fans": "normal" if all(x in (1, None) for x in (v["fan"], v["cpuFan"])) else "failed",
+        "upgrade": v["upgrade"] == 1,
+        "disks": [{"name": str(c.get(2) or f"Disk {i}"), "model": str(c.get(3) or "").strip(),
+                   "status": DISK_STATUS.get(c.get(5), "unknown"), "temp": c.get(6)}
+                  for i, c in sorted(disks.items(), key=lambda x: int(x[0]))][:24],
+        "pools": [{"name": str(c.get(2) or f"Pool {i}"), "status": RAID_STATUS.get(c.get(3), "unknown"),
+                   "free": c.get(4), "total": c.get(5)}
+                  for i, c in sorted(raids.items(), key=lambda x: int(x[0]))][:12],
+    }
+
+def nas_vendor(descr):
+    d = (descr or "").lower()
+    for key, name in (("synology", "Synology"), ("qnap", "QNAP"), ("truenas", "TrueNAS"), ("freenas", "TrueNAS"),
+                      ("unraid", "Unraid"), ("asustor", "ASUSTOR"), ("openmediavault", "OpenMediaVault"),
+                      ("terramaster", "TerraMaster"), ("ugreen", "UGREEN"), ("freebsd", "FreeBSD"), ("linux", "Linux")):
+        if key in d:
+            return name
+    return "NAS"
+
+def generic_nas_read(host, port, community, version):
+    sysv = snmp_get(host, port, community, version, ["1.3.6.1.2.1.1.1.0", "1.3.6.1.2.1.1.3.0", "1.3.6.1.2.1.1.5.0"])
+    descr, ticks, sname = sysv.get("1.3.6.1.2.1.1.1.0"), sysv.get("1.3.6.1.2.1.1.3.0"), sysv.get("1.3.6.1.2.1.1.5.0")
+    if descr is None and ticks is None:
+        raise OSError("no standard SNMP data from this machine")
+    cols = {}
+    for c in (3, 4, 5, 6):                                  # descr, allocation units, size, used
+        for oid, val in snmp_walk(host, port, community, version, f"{_HR}.{c}", limit=300):
+            cols.setdefault(oid.rsplit(".", 1)[-1], {})[c] = val
+    vols = []
+    for row in cols.values():
+        name, unit, size, used = row.get(3), row.get(4), row.get(5), row.get(6)
+        if not isinstance(name, str) or not name.startswith("/") or not all(isinstance(x, int) for x in (unit, size, used)):
+            continue
+        if name == "/" or name.startswith(SKIP_MOUNTS):
+            continue
+        total, usedb = size * unit, used * unit
+        if total < 20 * 1024 ** 3:                         # skip small system partitions
+            continue
+        vols.append({"name": name, "total": total, "free": max(0, total - usedb)})
+    vols.sort(key=lambda v: v["name"])
+    top = [v for v in vols if not any(v["name"].startswith(o["name"].rstrip("/") + "/") for o in vols if o is not v)]
+    top.sort(key=lambda v: -v["total"])
+    os_txt = re.sub(r"\s+", " ", str(descr or "")).strip()
+    return {"ok": True, "generic": True, "vendor": nas_vendor(os_txt), "model": str(sname or "")[:60] or nas_vendor(os_txt),
+            "os": os_txt[:120], "uptime": int(ticks // 100) if isinstance(ticks, int) else None,
+            "status": "unknown", "power": "unknown", "fans": "unknown", "temp": None, "upgrade": False,
+            "disks": [], "pools": [], "volumes": top[:6]}
+
+def nas_read(host, port, community, version):
+    """A NAS card: the full Synology reading when it is a Synology, otherwise the standard reading."""
+    try:
+        return syno_read(host, port, community, version)
+    except OSError as exc:
+        if "does not look like a Synology" not in str(exc):
+            raise
+    return generic_nas_read(host, port, community, version)
+
+
+# ---------------------------------------------------------------- Proxmox
+
+
+class PveError(Exception):
+    pass
+
+def fetch_fingerprint(url, timeout=6):
+    u = urllib.parse.urlsplit(url)
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    with socket.create_connection((u.hostname, u.port or 8006), timeout=timeout) as raw:
+        with ctx.wrap_socket(raw, server_hostname=u.hostname) as s:
+            der = s.getpeercert(binary_form=True)
+    return ":".join(f"{b:02X}" for b in hashlib.sha256(der).digest())
+
+def pve_get(cfg, path, timeout=8):
+    """GET against the Proxmox API. The certificate must match the stored fingerprint, otherwise the token is never sent."""
+    u = urllib.parse.urlsplit(cfg["pve_url"])
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    conn = http.client.HTTPSConnection(u.hostname, u.port or 8006, context=ctx, timeout=timeout)
+    try:
+        conn.connect()
+        der = conn.sock.getpeercert(binary_form=True)
+        fp = ":".join(f"{b:02X}" for b in hashlib.sha256(der).digest())
+        if fp != cfg.get("pve_fingerprint"):
+            raise PveError("The Proxmox certificate has changed. If you replaced it yourself, choose Connect Proxmox in setup.sh again.")
+        conn.request("GET", "/api2/json" + path,
+                     headers={"Authorization": f"PVEAPIToken={cfg['pve_token_id']}={cfg['pve_token_secret']}"})
+        r = conn.getresponse()
+        body = r.read()
+        if r.status == 401:
+            raise PveError("Proxmox rejected the API token (wrong ID or secret)")
+        if r.status == 403:
+            raise PveError("The API token lacks permissions. Give it the PVEAuditor role on path /")
+        if r.status >= 400:
+            raise PveError(f"Proxmox answered with error {r.status}")
+        return json.loads(body)["data"]
+    except (OSError, ssl.SSLError, http.client.HTTPException) as exc:
+        raise PveError(f"Cannot reach Proxmox: {exc}") from None
+    finally:
+        conn.close()
+
+
+_conf_cache = {}  # (kind, id) -> (tid, conf)
+
+
+def guest_conf(cfg, node, kind, vmid):
+    hit = _conf_cache.get((kind, vmid))
+    if hit and time.time() - hit[0] < 300:
+        return hit[1]
+    try:
+        conf = pve_get(cfg, f"/nodes/{node}/{kind}/{vmid}/config")
+    except PveError:
+        conf = hit[1] if hit else {}
+    _conf_cache[(kind, vmid)] = (time.time(), conf)
+    return conf
+
+def agent_on(conf):
+    a = str(conf.get("agent", ""))
+    return a.startswith("1") or "enabled=1" in a
+
+
+IPV4 = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
+SKIP_IFACES = ("lo", "docker", "br-", "veth", "virbr", "tailscale", "wg")
+
+
+def _guest_ips(cfg, node, g):
+    key = str(g["id"])
+    if g["status"] != "running":
+        return key, []
+    try:
+        if g["type"] == "lxc":
+            ifs = pve_get(cfg, f"/nodes/{node}/lxc/{g['id']}/interfaces", timeout=6)
+            ips = [str(i.get("inet", "")).split("/")[0] for i in ifs if not str(i.get("name", "")).startswith(SKIP_IFACES)]
+        elif g.get("agent"):
+            data = pve_get(cfg, f"/nodes/{node}/qemu/{g['id']}/agent/network-get-interfaces", timeout=6)
+            ips = [a.get("ip-address", "") for i in data.get("result", [])
+                   if not str(i.get("name", "")).startswith(SKIP_IFACES)
+                   for a in i.get("ip-addresses") or [] if a.get("ip-address-type") == "ipv4"]
+        else:
+            ips = []
+    except PveError:
+        ips = []
+    return key, [ip for ip in ips if IPV4.match(ip) and not ip.startswith("127.")]
+
+
+# ---------------------------------------------------------------- Proxmox Backup Server
+
+
+class PbsError(Exception):
+    """why: down (no answer), auth, perm, cert (fingerprint differs), setup (no token yet), api"""
+    def __init__(self, why, text, fp=None):
+        super().__init__(text)
+        self.why, self.fp = why, fp
+
+def pbs_get(c, path, timeout=20):
+    """GET against the PBS API. The certificate must match the pinned one, otherwise the secret is never sent."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    conn = http.client.HTTPSConnection(c["host"], int(c["port"]), context=ctx, timeout=timeout)
+    try:
+        conn.connect()
+        fp = ":".join(f"{b:02X}" for b in hashlib.sha256(conn.sock.getpeercert(binary_form=True)).digest())
+        if fp != c.get("fp"):
+            raise PbsError("cert", "The certificate of the backup server has changed. If you renewed it yourself, "
+                                   "choose Connect the backup server in setup.sh again", fp)
+        conn.request("GET", "/api2/json" + path, headers={"Authorization": f"PBSAPIToken={c['token']}:{c['secret']}"})
+        r = conn.getresponse()
+        body = r.read(64 * 1024 * 1024)
+        if r.status == 401:
+            raise PbsError("auth", "The backup server says no: wrong token name or secret, or the token has been deleted")
+        if r.status == 403:
+            raise PbsError("perm", "The token may not read this. Give it the role Audit on path /")
+        if r.status >= 400:
+            raise PbsError("api", f"The backup server answered with error {r.status}")
+        return json.loads(body).get("data")
+    except ssl.SSLError as exc:
+        raise PbsError("down", f"No secure connection to {c['host']}:{c['port']} ({exc.reason or exc}). Is it the right port? PBS uses 8007") from None
+    except (OSError, http.client.HTTPException) as exc:
+        raise PbsError("down", f"No answer from {c['host']}:{c['port']} ({exc})") from None
+    except (ValueError, AttributeError):
+        raise PbsError("api", "That does not look like a Proxmox Backup Server") from None
+    finally:
+        conn.close()
+
+
+_PBS_JOBS = {"verificationjob": "Verify job", "verify": "Verify", "syncjob": "Sync job", "sync": "Sync", "prunejob": "Prune job",
+             "prune": "Prune", "garbage_collection": "Cleanup", "backup": "Backup", "tape-backup": "Tape backup",
+             "tape-backup-job": "Tape backup"}
+
+
+def _pbs_state_bad(state):
+    s = str(state or "")
+    return bool(s) and s not in ("OK", "unknown") and not s.startswith("WARNINGS") and "abort" not in s.lower()
+
+def pbs_failed_jobs(tasks):
+    """Jobs whose LATEST run failed. A backup that failed and then succeeded is not a problem any more."""
+    latest = {}
+    for t in tasks if isinstance(tasks, list) else []:
+        if not isinstance(t, dict) or not t.get("endtime") or t.get("worker_type") not in _PBS_JOBS or not t.get("status"):
+            continue
+        k = (t["worker_type"], str(t.get("worker_id") or ""))
+        if k not in latest or t["endtime"] > latest[k]["endtime"]:
+            latest[k] = t
+    out = []
+    for (typ, wid), t in sorted(latest.items(), key=lambda x: -x[1]["endtime"]):
+        if _pbs_state_bad(t["status"]):
+            m = re.search(r"\b(vm|ct|host)/([A-Za-z0-9_.\-]+)", wid) if typ == "backup" else None
+            what = f"Backup of {m.group(1).upper() if m.group(1) != 'host' else 'host'} {m.group(2)}" if m else _PBS_JOBS[typ]
+            store = "" if m else wid.split(":", 1)[0]
+            text = f"{what} failed" + (f" ({store})" if store else "")
+            if not any(o["text"] == text for o in out):
+                out.append({"text": text, "type": typ, "at": int(t["endtime"]), "msg": str(t["status"])[:200]})
+    return out[:12]
+
+def _pbs_snaps(c, store):
+    """Counts the verify results of every backup in a datastore, namespaces included."""
+    q = urllib.parse.quote
+    spaces = [""]
+    try:
+        spaces = [str(n.get("ns") or "") for n in pbs_get(c, f"/admin/datastore/{q(store, safe='')}/namespace") or []][:50] or [""]
+    except PbsError as exc:
+        if exc.why in ("down", "cert", "auth"):
+            raise
+    r = {"ok": 0, "bad": 0, "none": 0, "badList": [], "guests": {}}      # guests: namespace -> machine id -> newest backup
+    for ns in spaces:
+        rows = pbs_get(c, f"/admin/datastore/{q(store, safe='')}/snapshots" + (f"?ns={q(ns, safe='')}" if ns else ""), timeout=90) or []
+        for s in rows:
+            if s.get("backup-type") in ("ct", "vm") and s.get("size") is not None:     # no size yet = still being written
+                g = r["guests"].setdefault(ns, {})
+                g[str(s.get("backup-id"))] = max(g.get(str(s.get("backup-id")), 0), int(s.get("backup-time") or 0))
+            v = (s.get("verification") or {}).get("state")
+            r["ok" if v == "ok" else "bad" if v == "failed" else "none"] += 1
+            if v == "failed" and len(r["badList"]) < 10:
+                r["badList"].append({"id": f'{s.get("backup-type")}/{s.get("backup-id")}'[:60], "at": int(s.get("backup-time") or 0)})
+    return r
+
+
+def pbs_read(c, st):
+    """Space, verified backups and failed jobs. st keeps the slow parts between readings."""
+    now = time.time()
+    usage = [u for u in pbs_get(c, "/status/datastore-usage") or [] if isinstance(u, dict)]
+    if not usage:                            # an empty list is also what a token WITHOUT access gets: never call that healthy
+        raise PbsError("perm", "The token can't see any datastore. Give it the role Audit on path / in the backup server")
+    if now - st.get("tasksAt", 0) >= 300:
+        try:
+            st["tasks"] = pbs_get(c, f"/nodes/localhost/tasks?limit=2000&since={int(now) - 7 * 86400}", timeout=60) or []
+        except PbsError as exc:
+            if exc.why in ("down", "cert", "auth"):
+                raise
+            st["tasks"] = []                 # the token may not read the job list: the rest still works
+        st["tasksAt"] = now
+    done = max((int(t["endtime"]) for t in st["tasks"] if isinstance(t, dict) and t.get("endtime")
+                and t.get("worker_type") in ("backup", "verificationjob", "verify", "prunejob")), default=0)
+    stores, snaps = [], st.setdefault("snaps", {})
+    for u in sorted(usage, key=lambda x: str(x.get("store"))):
+        name = str(u.get("store"))[:60]
+        if u.get("error"):
+            stores.append({"name": name, "error": str(u["error"])[:200]})
+            continue
+        sn = snaps.get(name)
+        # count again every 6 hours, or when something has run since the last count (at most every 10 minutes)
+        if not sn or now - sn["at"] > 6 * 3600 or (done > sn["at"] and now - sn["at"] > 600):
+            try:
+                sn = snaps[name] = {**_pbs_snaps(c, name), "at": now}
+            except PbsError as exc:
+                if not sn and exc.why in ("down", "cert", "auth"):
+                    raise
+        stores.append({"name": name, "used": u.get("used") or 0, "total": u.get("total") or 0,
+                       **({k: sn[k] for k in ("ok", "bad", "none")} if sn else {})})
+    return {"ok": True, "stores": stores[:12], "fails": pbs_failed_jobs(st["tasks"]),
+            "guests": {n: snaps[n]["guests"] for n in snaps}}
+
+
+# ---------------------------------------------------------------- backups, as Proxmox itself remembers them (its task logs)
+
+_RE_START = re.compile(r"Starting Backup of VM (\d+)")
+_RE_DONE = re.compile(r"Finished Backup of VM (\d+)")
+_RE_FAIL = re.compile(r"ERROR: Backup of VM (\d+) failed - (.*)")
+_logs = {}
+
+
+def backup_log(cfg, node):
+    """{machine id: {last, fail}} from the last backup runs."""
+    q = urllib.parse.quote
+    tasks = pve_get(cfg, f"/nodes/{node}/tasks?typefilter=vzdump&limit=40&source=archive", timeout=15) or []
+    tasks = sorted((t for t in tasks if t.get("endtime")), key=lambda t: t["endtime"])      # oldest first
+    out = {}
+    for t in tasks:
+        end, log = int(t["endtime"]), _logs.get(t["upid"])
+        if log is None:                      # a finished task never changes, so its log is read once
+            try:
+                log = [str(x.get("t", "")) for x in pve_get(cfg, f"/nodes/{node}/tasks/{q(t['upid'], safe='')}/log?limit=5000", timeout=15) or []]
+            except PveError:
+                continue
+            _logs[t["upid"]] = log
+        started, seen = [], set()
+        for line in log:
+            if m := _RE_START.search(line):
+                started.append(m.group(1))
+            if m := _RE_DONE.search(line):
+                out[m.group(1)] = {"last": end}
+                seen.add(m.group(1))
+            if m := _RE_FAIL.search(line):
+                out.setdefault(m.group(1), {})["fail"] = {"at": end, "msg": m.group(2).strip()[:300]}
+                seen.add(m.group(1))
+        if t.get("status") not in ("OK", None) and not str(t.get("status")).startswith("WARNINGS"):
+            for gid in started:              # it stopped in the middle, without the usual error line
+                if gid not in seen:
+                    out.setdefault(gid, {})["fail"] = {"at": end, "msg": str(t.get("status"))[:300]}
+    keep = {t["upid"] for t in tasks}
+    for u in [u for u in _logs if u not in keep]:
+        del _logs[u]
+    return out
+
+
+def pve_machines(cfg):
+    """The host and its machines."""
+    nodes = pve_get(cfg, "/nodes")
+    node = cfg.get("pve_node") or (nodes[0]["node"] if nodes else "pve")
+    ns = pve_get(cfg, f"/nodes/{node}/status")
+    res = [r for r in pve_get(cfg, "/cluster/resources?type=vm") if r.get("node") == node and not r.get("template")]
+    kind = lambda r: "lxc" if r["type"] == "lxc" else "qemu"
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        confs = list(pool.map(lambda r: guest_conf(cfg, node, kind(r), r["vmid"]), res))
+    guests = [{"id": r["vmid"], "name": str(r.get("name") or r["vmid"]), "type": kind(r), "status": r.get("status", "unknown"),
+               "cpu": (r.get("cpu") or 0) * 100, "mem": r.get("mem") or 0, "maxmem": r.get("maxmem") or 0,
+               "disk": r.get("disk") or 0, "maxdisk": r.get("maxdisk") or 0, "uptime": r.get("uptime") or 0,
+               "agent": agent_on(c), "onboot": str(c.get("onboot", "0")) == "1", "lock": r.get("lock")} for r, c in zip(res, confs)]
+    mem = ns.get("memory") or {}
+    return {"name": node, "cpu": (ns.get("cpu") or 0) * 100, "mem": 100 * (mem.get("used") or 0) / (mem.get("total") or 1),
+            "uptime": ns.get("uptime") or 0, "version": str(ns.get("pveversion") or "").split("/")[1:2]}, sorted(guests, key=lambda g: g["id"])
+
+
+def pve_ips(cfg, node, guests):
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        return dict(pool.map(lambda g: _guest_ips(cfg, node, g), guests))
+
+
+def pve_storage(cfg, node):
+    return [{"name": str(r.get("storage")), "type": r.get("type"), "shared": bool(r.get("shared")) or r.get("type") == "pbs",
+             "used": r.get("used") or 0, "total": r["total"]}
+            for r in pve_get(cfg, f"/nodes/{node}/storage", timeout=15) or [] if r.get("active") and r.get("total")]
+
+
+def pve_disks(cfg, node):
+    return [{"name": str(r.get("model") or r.get("devpath") or "Disk")[:60], "health": str(r.get("health") or "UNKNOWN")}
+            for r in pve_get(cfg, f"/nodes/{node}/disks/list", timeout=30) or []]
+
+
+def pve_next_backup(cfg):
+    runs = [j.get("next-run") for j in pve_get(cfg, "/cluster/backup") or [] if str(j.get("enabled", 1)) != "0"]
+    return min((int(r) for r in runs if r), default=None)
+
+
+def pve_pbs(cfg):
+    """Which backup server, datastore and namespace Proxmox saves to."""
+    return [{"host": str(s["server"]), "store": str(s["datastore"]), "ns": str(s.get("namespace") or "")}
+            for s in pve_get(cfg, "/storage?type=pbs") or [] if s.get("server") and s.get("datastore") and not s.get("disable")]

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Welcome to MorphyOS</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:linear-gradient(#0b1638,#0d3a4a 70%,#07101f);color:#eef3fb;font:17px/1.6 system-ui,sans-serif;padding:7vh 20px}
+main{max-width:620px;margin:auto}h1{font-size:34px;line-height:1.15;margin:0 0 10px}p{margin:0 0 20px;color:#c4d0e4}
+section{background:rgba(8,16,32,.6);border:1px solid rgba(190,212,255,.18);border-radius:18px;padding:22px 24px;margin:18px 0}h2{font-size:20px;margin:0 0 6px}section p{margin-bottom:16px}
+a.b{display:inline-block;padding:12px 20px;border-radius:12px;background:#7cc7ff;color:#04182b;font-weight:600;text-decoration:none}a.b.q{background:rgba(255,255,255,.12);color:#fff}
+a:focus-visible,summary:focus-visible{outline:2px solid #fff;outline-offset:3px}
+details{border-top:1px solid rgba(190,212,255,.18);padding:12px 0}details:last-child{padding-bottom:0}summary{cursor:pointer;font-weight:600}ol{margin:10px 0 0;padding-left:22px}
+#wait:empty{display:none}#wait{color:#ffd58a}
+</style>
+</head>
+<body>
+<main>
+<h1>Welcome to MorphyOS</h1>
+<p id="msg">Checking whether this device already knows MorphyOS…</p>
+<p id="wait">{{WAIT}}</p>
+<section>
+<h2>Best: let this device know MorphyOS</h2>
+<p>You do this once on each device. After that you get the padlock and no warnings. The certificate was made by your own MorphyOS and only counts for addresses on a home network.</p>
+<p><a class="b" href="morphyos.crt">Get the certificate</a></p>
+<details><summary>iPhone and iPad</summary><ol><li>Open this page in Safari, tap the button above and choose Allow.</li><li>Open Settings and tap Profile Downloaded, then Install.</li><li>Go to Settings, General, About, Certificate Trust Settings and turn on MorphyOS.</li></ol></details>
+<details><summary>Mac</summary><ol><li>Open the downloaded file. Keychain Access opens.</li><li>Find MorphyOS and double-click it.</li><li>Open Trust and choose Always Trust.</li></ol></details>
+<details><summary>Windows</summary><ol><li>Open the downloaded file and choose Install Certificate.</li><li>Choose Current User, then Place all certificates in the following store.</li><li>Browse to Trusted Root Certification Authorities and finish.</li></ol></details>
+</section>
+<section>
+<h2>Or just take a look</h2>
+<p>Your browser warns you, because it doesn't know MorphyOS yet. Your password is still sent encrypted.</p>
+<p style="margin:0"><a class="b q" id="go" href="{{URL}}">Open MorphyOS</a></p>
+</section>
+</main>
+<script>
+{const u=document.getElementById("go").href,m=document.getElementById("msg");let n=0;
+const t=()=>fetch(u+"ping",{mode:"no-cors",cache:"no-store"}).then(()=>location.replace(u)).catch(()=>{m.textContent="This device doesn't know MorphyOS yet. Choose one of these:";if(++n<200)setTimeout(t,3000)});t()}
+</script>
+</body>
+</html>
