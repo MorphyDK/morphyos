@@ -6,8 +6,9 @@ Shows your homelab as a desktop in the browser. Python standard library only, ru
   Program ............ /opt/morphyos
   Settings ........... /var/lib/morphyos   (passwords and tokens, readable only for this user)
 
-It only reads from your machines: nothing here can start, stop or change them. The web page can change MorphyOS' own
-settings, after a login. Connections (tokens and addresses) also ask for the password again, and a token or a
+It reads from Proxmox, the backup server, the UPS and the NAS, and can't change anything there. A machine can only be
+updated or restarted from here when you have set it up for that yourself (updates.py). The web page can change
+MorphyOS' own settings, after a login. Connections (tokens and addresses) also ask for the password again, and a token or a
 community can be written, but never read back.
 """
 import argparse
@@ -34,6 +35,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import sources as src
+from updates import Trouble, Updates
 
 APP = os.path.dirname(os.path.abspath(__file__))
 STATE = os.environ.get("MORPHYOS_STATE", "/var/lib/morphyos")
@@ -485,6 +487,9 @@ def faults(cfg):
                 n = face(cfg, g)["name"]
                 if g["status"] == "running":
                     continue
+                if UP.calm.get(str(g["id"]), 0) > time.time():
+                    out.append((f"vm:{g['id']}", "pve", "warn", f"{n} is restarting", "", "", False))
+                    continue
                 if g["lock"] and "backup" in g["lock"]:
                     out.append((f"vm:{g['id']}", "pve", "warn", f"{n} is being backed up", "", "", False))
                 elif g["onboot"]:
@@ -571,6 +576,28 @@ def note(kind, colour, text, extra="", when=None):
     write_json("history.json", _h["events"])
 
 
+def _changed():
+    build(config())
+
+
+UP = Updates(STATE, read_json, write_json, config, change_config, lambda *a: note(*a) if _h["events"] is not None else None, _changed)
+
+
+def running_ids():
+    return {str(g["id"]) for g in R["guests"] if g["status"] == "running"} if R["node"] and not R["err"] else None
+
+
+def do_updates(_cfg):
+    """How many updates are waiting? Fresh package lists once an hour, a quick count in between."""
+    if not UP.job["running"]:
+        full = time.time() - _full_check["t"] > 3500
+        if UP.check(quick=not full, on=running_ids()) and full:
+            _full_check["t"] = time.time()
+
+
+_full_check = {"t": 0}
+
+
 def watch(cfg):
     with _lock:
         if _h["events"] is None:
@@ -610,7 +637,7 @@ def watch(cfg):
             boots["host"] = host
             for g in R["guests"]:
                 k = str(g["id"])
-                if g["lock"]:
+                if g["lock"] or UP.calm.get(k, 0) > now:
                     boots.pop(k, None)       # a backup may stop and start it: that is no restart worth telling
                 elif g["status"] == "running" and g["uptime"]:
                     b = up - g["uptime"]
@@ -643,7 +670,7 @@ def build(cfg):
                            "mem": round(g["mem"] / GB, 3) if on else 0, "max": round(g["maxmem"] / GB, 3),
                            "disk": round(g["disk"] / GB, 1) if g["type"] == "lxc" and g["disk"] else None, "dmax": round(g["maxdisk"] / GB),
                            "up": g["uptime"], "keep": g["onboot"], "busy": bool(g["lock"]), "bk": last_backup(g["id"]),
-                           "h": list(R["cpu"].get(g["id"]) or []), "web": ((cfg.get("machines") or {}).get(str(g["id"])) or {}).get("url") or R["web"].get(g["id"]) if on else None})
+                           "h": list(R["cpu"].get(g["id"]) or []), **UP.view(g["id"]), "web": ((cfg.get("machines") or {}).get(str(g["id"])) or {}).get("url") or R["web"].get(g["id"]) if on else None})
         local = [s for s in R["storage"] if not s["shared"]]
         p, u, bk = R["pbs"], R["ups"], None
         if p and p.get("ok"):
@@ -657,6 +684,7 @@ def build(cfg):
         rows = {r["h"]: r for r in power_rows()}
         h = now // 3600
         data = {"version": version(), "newer": newer(), "name": owner(cfg), "now": now,
+                "job": UP.job_view(),
                 "services": [{k: v.get(k) for k in ("id", "name", "g", "url")} | dict(zip("ab", COLOURS.get(v.get("color"), COLOURS["blue"]))) |
                              {"on": None if v["id"] not in R["svc"] else R["svc"][v["id"]] is not None} for v in cfg.get("services") or []],
                  "setup": pve_ready(cfg), "host": node["name"] if node else "", "err": R["err"],
@@ -715,7 +743,7 @@ def every(sec, fn, first=0):
 
 def start_readings():
     for sec, fn, first in ((10, do_pve, 0), (10, do_ups, 0), (60, do_nas, 0), (60, do_pbs, 0), (5, build, 1),
-                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (3, do_plex, 2), (30, do_services, 1), (21600, do_latest, 20)):
+                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (3, do_plex, 2), (30, do_services, 1), (21600, do_latest, 20), (600, do_updates, 25)):
         every(sec, fn, first)
 
 
@@ -892,6 +920,10 @@ class Web(Base):
             c = config()
             return self.json({"connections": connections(), "services": c.get("services") or [], "machines": c.get("machines") or {}, "name": c.get("name") or "",
                               "sure": sure(self.token()), "colors": {k: list(v) for k, v in COLOURS.items()}})
+        if path == "/api/job":               # what apt says, for the curious
+            if not session_ok(self.token()):
+                return self.json({"error": "You need to log in"}, 401)
+            return self.json({"lines": UP.job["lines"][-1500:]})
         if path == "/api/state":
             if not session_ok(self.token()):
                 return self.json({"error": "You need to log in"}, 401)
@@ -921,7 +953,7 @@ class Web(Base):
             return self.json({"error": "You need to log in"}, 401)
         try:
             self.change(self.path.removeprefix("/api/"), body, flags)
-        except No as exc:
+        except (No, Trouble) as exc:
             self.json({"error": str(exc)}, 400)
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
             print(f"{self.path}: {exc!r}", file=sys.stderr, flush=True)
@@ -950,7 +982,7 @@ class Web(Base):
                 make_sure(self.token())
                 self.json({"ok": True})
             return
-        if part in ("connect", "disconnect", "plexline") and not sure(self.token()):
+        if (part in ("connect", "disconnect", "plexline") or what in ("updates/line", "updates/find", "updates/add", "updates/forget")) and not sure(self.token()):
             return self.json({"error": "Confirm with your password", "sure": False}, 403)
         if part == "connect" and kind in CONNECT:
             if not _connecting.acquire(blocking=False):
@@ -967,6 +999,8 @@ class Web(Base):
             return self.json({"ok": True})
         if what == "plexline":
             return self.json({"line": plex_line(address(a.get("address"), 22)[0])})
+        if part == "updates":
+            return self.json({"ok": True, **(updates_change(kind, a) or {})})
         if what == "service":
             save_service(a)
             kick("do_services")
@@ -1164,14 +1198,7 @@ def plex_key():
 
 
 def plex_line(host):
-    """The line to paste on the Plex machine. It must know which address MorphyOS comes from."""
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:      # sends nothing: only asks which way it would go
-            sock.connect((host, 22))
-            me = sock.getsockname()[0]
-    except OSError:
-        raise No(f"{host} was not found") from None
-    return f'bash -c "$(curl -fsSL https://raw.githubusercontent.com/MorphyDK/morphyos/main/plex.sh)" _ {me} \'{plex_key()}\''
+    return my_line("plex.sh", plex_key(), host)
 
 
 def connect_plex(a):
@@ -1282,6 +1309,63 @@ def set_password(pw):
         raise No("The password must be at least 10 characters")
     change_config(lambda c: c.update(password_hash=hash_password(pw)))
     write_json("sessions.json", {})          # everyone must log in again
+
+
+def my_line(script, key, towards):
+    """The line to paste on another machine. It must know which address MorphyOS comes from."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:      # sends nothing: only asks which way it would go
+            sock.connect((towards, 22))
+            me = sock.getsockname()[0]
+    except OSError:
+        raise No(f"{towards} was not found") from None
+    return f'bash -c "$(curl -fsSL https://raw.githubusercontent.com/MorphyDK/morphyos/main/{script})" _ {me} \'{key}\''
+
+
+def updates_change(what, a):
+    cfg, names = config(), {}
+    for g in R["guests"]:
+        names[str(g["id"])] = (g, face(cfg, g)["name"])
+    if what == "line":
+        with open(UP.key() + ".pub", encoding="utf-8") as fh:
+            pub = fh.read().strip()
+        near = next((ip[0] for ip in R["ips"].values() if ip), None) or address(cfg.get("pve_url") or "192.168.0.1", 8006)[0]
+        return {"line": my_line("update.sh", pub, near)}
+    if what == "find":
+        new = UP.find([(g["id"], (R["ips"].get(i) or [None])[0]) for i, (g, _) in names.items() if g["status"] == "running" and R["ips"].get(i)])
+        build(config())
+        return {"new": [names[str(i)][1] for i in new]}
+    if what in ("run", "all"):
+        ids = [str(i) for i in a.get("ids") or []] if what == "run" else [i for i in names if (UP.view(i).get("ups") or 0) > 0]
+        ids = [i for i in dict.fromkeys(ids) if i in names and i in UP.ready()][:200]
+        if not ids:
+            raise No("Everything is up to date" if what == "all" else "This machine is not set up for updates yet")
+        me = set(my_names()[0])              # MorphyOS' own machine is taken last
+        ids.sort(key=lambda i: bool(me & set(R["ips"].get(i) or [])))
+        UP.start([(int(i), names[i][1], "" if names[i][0]["status"] == "running" else "It is not running") for i in ids])
+    elif what == "stop":
+        UP.stop()
+    elif what == "check":
+        if UP.job["running"] or UP.busy.locked():
+            raise No("It is already looking")
+        threading.Thread(target=UP.check, kwargs={"on": running_ids()}, daemon=True).start()
+    elif what in ("add", "forget", "reboot"):
+        i = str(a.get("id") or "")
+        if i not in names and not (what == "forget" and i in UP.ready()):
+            raise No("Unknown machine")
+        if what == "forget":
+            UP.forget(i)
+        elif what == "reboot":
+            UP.reboot(i, names[i][1])
+        else:
+            why = UP.greet(i, address(a.get("address"), 22)[0])
+            if why:
+                raise No(why + ". Paste the line on the machine first")
+            threading.Thread(target=UP.check, kwargs={"only": {i}}, daemon=True).start()
+    else:
+        raise No("Not found")
+    build(config())
+    return None
 
 
 def ask_update():

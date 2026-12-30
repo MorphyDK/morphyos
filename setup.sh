@@ -124,10 +124,10 @@ do_install(){
   fi
   mkdir "$tmp/x"; tar xzf "$tmp/m.tar.gz" -C "$tmp/x" --strip-components=1 --no-same-owner || { err "The download is damaged. Try again"; rm -rf "$tmp"; return 1; }
   local f
-  for f in server.py sources.py index.html welcome.html setup.sh VERSION icon.png wallpapers fonts; do
+  for f in server.py sources.py updates.py index.html welcome.html setup.sh VERSION icon.png wallpapers fonts; do
     [[ -e "$tmp/x/$f" ]] || { err "The download is incomplete ($f is missing)"; rm -rf "$tmp"; return 1; }
   done
-  python3 -m py_compile "$tmp/x/server.py" "$tmp/x/sources.py" || { err "The download is damaged. Try again"; rm -rf "$tmp"; return 1; }
+  python3 -m py_compile "$tmp/x/server.py" "$tmp/x/sources.py" "$tmp/x/updates.py" || { err "The download is damaged. Try again"; rm -rf "$tmp"; return 1; }
   ok "version $(cat "$tmp/x/VERSION")"
 
   step "Install"
@@ -306,7 +306,7 @@ if ! installed; then
   clear 2>/dev/null || true
   echo -e "\n  ${C}${B}MorphyOS${N}  ${D}first time setup${N}\n"
   say "This installs MorphyOS in this container ${D}($(hostname), $(address))${N}."
-  say "It only looks at your machines. It can't start, stop or change them."
+  say "It only looks at your machines, until you turn on updates for them yourself."
   echo
   yesno "Install MorphyOS now?" || { say "Nothing was changed."; exit 0; }
   do_install; exit $?

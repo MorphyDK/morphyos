@@ -5,7 +5,7 @@
 ![The desktop](docs/desktop.jpg)
 
 > [!NOTE]
-> MorphyOS is on its way to version 1.0. It **only looks**. It can't start, stop, update or change anything on your machines.
+> MorphyOS is on its way to version 1.0. It **only looks**, until you turn on updates for a machine yourself.
 
 ## What it shows
 
@@ -60,7 +60,8 @@ Everything else is in the **MorphyOS menu** in the top left corner:
 
 - **Connections:** Proxmox Host, Proxmox Backup Server, a UPS and NAS boxes via SNMP, and Plex
 - **Services:** your own icons, such as a router, a website or a program in Docker. MorphyOS can tell you if one stops answering
-- **Update:** a dot shows when a new version is ready. If it does not start, the version you had comes back by itself
+- **Updates for your machines:** how many are waiting, update one or all, and restart. You turn it on yourself, with one line that is the same for every Debian or Ubuntu machine. Plex waits while somebody watches
+- **Update MorphyOS:** a dot shows when a new version is ready. If it does not start, the version you had comes back by itself
 
 ![Services](docs/services.jpg)
 
@@ -74,7 +75,8 @@ Locked out? Type `morphyos` in the container. The same choices are there too.
 - Your password is only ever sent over https, and five wrong tries lock the login for a minute
 - The web page can change the settings of MorphyOS itself, never anything on your machines. Connections also ask for your password again
 - Tokens and SNMP communities can be written, but never read back
-- An update from the web page always comes from this repository, and is done by a separate part of the system
+- For updates, a machine gets one script that knows six words: hello, check, count, run, reboot and selfupdate (`update.sh`). The key can run that script and nothing else, only from the address of MorphyOS. The Proxmox host is refused
+- An update of MorphyOS itself always comes from this repository, and is done by a separate part of the system
 - It runs as its own user without root rights, and uses nothing but Python's standard library and openssl
 
 ## Just looking?
@@ -85,9 +87,8 @@ The three wallpapers are not photos. They are computed from scratch by `tools/wa
 
 ## The plan
 
-1. **Look:** this version
-2. **Act:** update and restart, always with a question first
-3. **More:** two-factor login, Pi-hole, messages on your phone
+1. **More:** two-factor login, Pi-hole, messages on your phone, more than one Proxmox host
+2. **1.0:** when it has run well at home for a while
 
 ## Made by
 
