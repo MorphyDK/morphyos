@@ -36,6 +36,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import backup
+import screen
 import shell
 import sources as src
 from updates import Trouble, Updates
@@ -847,7 +848,7 @@ def build(cfg):
                 "job": UP.job_view(), "layout": cfg.get("layout"), "hidden": (cfg.get("hidden") or []) + ([] if cfg.get("pihole_box") else ["box:pihole"]), "look": look_view(cfg), "logos": cfg.get("logos") is not False,
                 "services": [{k: v.get(k) for k in ("id", "name", "g", "url")} | dict(zip("ab", COLOURS.get(v.get("color"), COLOURS["blue"]))) |
                              {"logo": logo_for(v["name"], v.get("logo")), "on": None if v["id"] not in R["svc"] else R["svc"][v["id"]] is not None} for v in cfg.get("services") or []],
-                 "setup": pve_ready(cfg), "host": node["name"] if node else "", "pveurl": cfg.get("pve_url") or "", "err": R["err"],
+                 "setup": pve_ready(cfg), "host": node["name"] if node else "", "pveurl": cfg.get("pve_url") or "", "screen": bool(cfg.get("screen")), "err": R["err"],
                 "pve": node and {"cpu": round(node["cpu"], 1), "mem": round(node["mem"], 1), "up": node["uptime"], "ver": (node["version"] or [""])[0],
                                  "disk": round(100 * sum(s["used"] for s in local) / (sum(s["total"] for s in local) or 1), 1) if local else None},
                 "guests": guests, "wrong": wrong, "bk": bk, "events": list(reversed(_h["events"][-200:])),
@@ -992,7 +993,7 @@ def tls_daily(_cfg):
 
 FILES = {"/wallpapers/aurora.jpg": "image/jpeg", "/wallpapers/dusk.jpg": "image/jpeg", "/wallpapers/moon.jpg": "image/jpeg",
          "/fonts/onest.woff2": "font/woff2", "/fonts/onest-ext.woff2": "font/woff2", "/fonts/jetbrains-mono.woff2": "font/woff2",
-         "/icon.png": "image/png", "/lib/xterm.js": "text/javascript", "/lib/addon-fit.js": "text/javascript", "/lib/xterm.css": "text/css", "/pictures/cpu.webp": "image/webp", "/pictures/ram.webp": "image/webp",
+         "/icon.png": "image/png", "/lib/xterm.js": "text/javascript", "/lib/addon-fit.js": "text/javascript", "/lib/xterm.css": "text/css", "/lib/novnc.js": "text/javascript", "/pictures/cpu.webp": "image/webp", "/pictures/ram.webp": "image/webp",
          "/pictures/bolt.webp": "image/webp", "/pictures/house.webp": "image/webp",
          "/pictures/house-dark.webp": "image/webp", "/pictures/server.webp": "image/webp", "/pictures/satellite.webp": "image/webp", "/pictures/safe.webp": "image/webp", "/wallpapers/drives/hdd.webp": "image/webp", "/wallpapers/drives/nvme.webp": "image/webp"}
 MANIFEST = json.dumps({"name": "MorphyOS", "short_name": "MorphyOS", "start_url": "/", "display": "standalone", "background_color": "#07101f",
@@ -1010,7 +1011,7 @@ def desktop():
         page = re.sub(r"<title>.*?</title>\n<meta name=\"claude:search\"[^>]*>", '<title>MorphyOS</title>\n<link rel="manifest" href="manifest.json">\n<link rel="icon" href="icon.png">\n'
                       '<link rel="apple-touch-icon" href="icon.png">\n<meta name="apple-mobile-web-app-title" content="MorphyOS">\n<meta name="theme-color" content="#07101f">', page, count=1)
         sha = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(s.encode()).digest()).decode() + "'" for s in re.findall(r"<script>(.*?)</script>", page, re.S))
-        _html.update(stamp=stamp, page=page.encode(), csp=f"default-src 'none'; script-src 'self' {sha}; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; font-src 'self'; "
+        _html.update(stamp=stamp, page=page.encode(), csp=f"default-src 'none'; script-src 'self' {sha}; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; "
                      "connect-src 'self' {WS}; manifest-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'")
     return _html["page"], _html["csp"]
 
@@ -1204,11 +1205,17 @@ class Web(Base):
         self.close_connection = True
         if h.get("Origin") != f"https://{h.get('Host')}" or (h.get("Upgrade") or "").lower() != "websocket" or not re.fullmatch(r"[A-Za-z0-9+/=]{16,40}", key) or not session_ok(tok) or not t:
             return self.json({"error": "Rejected"}, 403)
+        pve = None
+        if t.get("kind") == "screen":
+            pve = t["pve"]
         self.send_response(101)
         for k, v in (("Upgrade", "websocket"), ("Connection", "Upgrade"), ("Sec-WebSocket-Accept", shell.accept(key))):
             self.send_header(k, v)
         self.end_headers()
         self.wfile.flush()
+        if pve:
+            note("up", "", f"Screen opened: {t['name']}")
+            return screen.join(self.connection, *pve, lambda: session_ok(tok))
         note("up", "", f"Terminal opened to {t['name']}", f"As {t['user']}")
         gid, done = str(t["id"]), threading.Event()
 
@@ -1247,7 +1254,7 @@ class Web(Base):
                 make_sure(self.token())
                 self.json({"ok": True})
             return
-        if (part in ("connect", "disconnect", "plexline") or part == "shell" or what in ("restore/undo", "updates/line", "updates/find", "updates/add", "updates/forget", "updates/clean")) and not sure(self.token()):
+        if (part in ("connect", "disconnect", "plexline") or part in ("shell", "screen") or what in ("restore/undo", "updates/line", "updates/find", "updates/add", "updates/forget", "updates/clean")) and not sure(self.token()):
             return self.json({"error": "Confirm with your password", "sure": False}, 403)
         if part == "connect" and kind in CONNECT:
             if not _connecting.acquire(blocking=False):
@@ -1266,6 +1273,8 @@ class Web(Base):
             return self.json({"line": plex_line(address(a.get("address"), 22)[0])})
         if part == "shell":
             return self.json({"ok": True, **shell_change(kind, a, _sid(self.token()))})
+        if what == "screen/ticket":
+            return self.json({"ok": True, **screen_ticket(a, _sid(self.token()))})
         if part == "updates":
             return self.json({"ok": True, **(updates_change(kind, a) or {})})
         if what == "service":
@@ -1552,7 +1561,46 @@ def connect_plex(a):
     return f"Connected to Plex: {len(now)} watching now"
 
 
-CONNECT = {"pve": connect_pve, "pbs": connect_pbs, "ups": connect_ups, "nas": connect_nas, "plex": connect_plex, "pihole": connect_pihole}
+def connect_screen(a):
+    """A second token, that can open screens and nothing else. The first one can still only read."""
+    cfg = config()
+    if not pve_ready(cfg):
+        raise No("Connect your Proxmox Host first")
+    c = {"token": str(a.get("token") or "").strip(), "secret": str(a.get("secret") or "").strip()}
+    token_ok(c["token"])
+    secret_ok(c["secret"])
+    try:
+        rights = {p for d in (screen.call(cfg, c, "GET", "/access/permissions") or {}).values() if isinstance(d, dict) for p in d}
+    except screen.ScreenError as exc:
+        raise No(str(exc)) from None
+    more = sorted(rights - {"VM.Console"})
+    if more:
+        raise No("This token can do more than open screens (" + ", ".join(more[:4]) + "). Give it only the role MorphyScreen, and keep Privilege Separation on")
+    if not rights:
+        raise No("The token works, but it can't open anything yet. Do step 3: role MorphyScreen on path /vms")
+    change_config(lambda x: x.update(screen=c))
+    return "Screens are ready. The token can open screens, and nothing else"
+
+
+def screen_ticket(a, sid):
+    cfg = config()
+    g = next((g for g in R["guests"] if str(g["id"]) == str(a.get("id"))), None)
+    if not g or g["type"] == "lxc":
+        raise No("Unknown machine")
+    if g["status"] != "running":
+        raise No("It is not running")
+    if not cfg.get("screen") or not pve_ready(cfg):
+        raise No("Set up Screens under Connections first")
+    if screen.full():
+        raise No("There are already 8 screens open. Close one first")
+    try:
+        door, pw = screen.ask(cfg, R["node"]["name"], g["id"])
+        return {"ticket": shell.ticket(sid, {"kind": "screen", "id": g["id"], "name": face(cfg, g)["name"], "pve": screen.enter(cfg, door)}), "password": pw}
+    except (screen.ScreenError, ValueError) as exc:
+        raise No(str(exc)) from None
+
+
+CONNECT = {"screen": connect_screen, "pve": connect_pve, "pbs": connect_pbs, "ups": connect_ups, "nas": connect_nas, "plex": connect_plex, "pihole": connect_pihole}
 
 
 def forget(what):
@@ -1576,9 +1624,9 @@ def forget(what):
 def disconnect(what):
     def go(c):
         if what == "pve":
-            for k in ("pve_url", "pve_token_id", "pve_token_secret", "pve_fingerprint", "pve_node"):
+            for k in ("pve_url", "pve_token_id", "pve_token_secret", "pve_fingerprint", "pve_node", "screen"):
                 c.pop(k, None)
-        elif what in ("pbs", "ups", "plex", "pihole"):
+        elif what in ("pbs", "ups", "plex", "pihole", "screen"):
             c.pop(what, None)
         else:
             c["nas"] = [b for b in c.get("nas") or [] if b["name"] != what]
@@ -1593,7 +1641,7 @@ def disconnect(what):
 def connections():
     """What is connected, for the web page. No secrets: they can be written, never read."""
     c = config()
-    return {"pve": {"at": c["pve_url"].removeprefix("https://"), "token": c["pve_token_id"]} if pve_ready(c) else None,
+    return {"screen": {"at": "Proxmox", "token": c["screen"]["token"]} if c.get("screen") else None, "pve": {"at": c["pve_url"].removeprefix("https://"), "token": c["pve_token_id"]} if pve_ready(c) else None,
             "pbs": {"at": f"{c['pbs']['host']}:{c['pbs']['port']}", "token": c["pbs"]["token"]} if c.get("pbs") else None,
             "pihole": {"at": c["pihole"]["host"] + (f":{c['pihole']['port']}" if c["pihole"]["port"] != 443 else ""), "plain": bool(c["pihole"].get("plain"))} if c.get("pihole") else None,
             "ups": {"at": c["ups"]["host"]} if c.get("ups") else None, "plex": {"at": c["plex"]} if c.get("plex") else None,

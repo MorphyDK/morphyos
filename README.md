@@ -5,7 +5,7 @@
 ![The desktop](docs/desktop.jpg)
 
 > [!NOTE]
-> MorphyOS is on its way to version 1.0. It **only looks**, until you turn on updates for a machine or log in to it yourself.
+> MorphyOS is on its way to version 1.0. It **only looks**, until you turn on updates for a machine, log in to it yourself, or open its screen.
 
 ## What it shows
 
@@ -79,9 +79,20 @@ Every NAS is an icon on the desktop. Open it to see its drives, and click a driv
 
 ## The screen of a virtual machine
 
-A virtual machine with a desktop, such as Ubuntu or Windows, has a **Screen** button. It opens the console of Proxmox in its own window, also from a right click on the icon. Proxmox asks who you are, so log in to Proxmox first, in the same browser and at the same address that MorphyOS uses (the window of the machine shows it). Otherwise Proxmox says "401: No ticket". MorphyOS never gets that login.
+A virtual machine with a desktop, such as Ubuntu or Windows, has a **Screen** button. It opens the desktop of the machine in a window in MorphyOS, on your computer and on your phone. There is nothing to install in the machine.
 
-If Remote Desktop is turned on in the machine, there is also a **Remote Desktop** button. It gives you a small file that opens in the Remote Desktop program on your computer.
+It takes a token of its own, because the first one can only read. Press Screen the first time, and the guide tells you what to press in Proxmox. This is what the token can and can't do:
+
+| | |
+|---|---|
+| **It can** | Open the screen (the console) of your machines: see it, and use the keyboard and mouse |
+| **It can't** | Start, stop, change or delete a machine in Proxmox. MorphyOS refuses a token that has more than the right `VM.Console` |
+| **Before a screen opens** | You are logged in to MorphyOS and have typed your password within the last 10 minutes. The machine then asks for its own login as usual |
+| **Afterwards** | The history says which screen was opened and when, never what you typed or saw |
+
+An open screen is like sitting in front of the machine. If you leave Windows or Ubuntu unlocked, it is also unlocked here, so lock it when you are done.
+
+Right click on the icon to open the screen in Proxmox instead, or to get a file for Remote Desktop when the machine has it turned on.
 
 ## Updates
 
@@ -235,7 +246,7 @@ You never need the words for the update and restart buttons, or to paste the lin
 
 ## Safety
 
-- It refuses a Proxmox or backup token that can do more than read
+- It refuses a Proxmox or backup token that can do more than read. The token for screens is a separate one, and may only have `VM.Console`
 - For Pi-hole, MorphyOS uses an app password, which can't change the settings of Pi-hole. It only asks for numbers, over https. If a firewall only lets port 80 through, you can choose to connect without encryption, and MorphyOS tells you what that means. Pi-hole renews its own certificate every 47 days, and MorphyOS accepts a new one only in the last ten days of the old one
 - For Plex, MorphyOS gets a key that can run one small script and nothing else (`plex.sh`). Whatever it asks for, the answer is what is playing. The token of Plex never leaves its own machine
 - The certificates of Proxmox and the backup server are remembered. If one changes, MorphyOS stops and tells you, before it sends the token
@@ -246,7 +257,7 @@ You never need the words for the update and restart buttons, or to paste the lin
 - Tokens and SNMP communities can be written, but never read back
 - For updates, a machine gets one script that knows nine words: hello, check, count, run, reboot, selfupdate, tidy, remove and removeall (`update.sh`). The key can run that script and nothing else, only from the address of MorphyOS. The Proxmox host is refused
 - An update of MorphyOS itself always comes from this repository, and is done by a separate part of the system
-- It runs as its own user without root rights, and uses nothing but Python's standard library, openssl and ssh. The terminal window is [xterm.js](https://github.com/xtermjs/xterm.js), see `lib/LICENSE.txt`
+- It runs as its own user without root rights, and uses nothing but Python's standard library, openssl and ssh. The terminal window is [xterm.js](https://github.com/xtermjs/xterm.js), see `lib/LICENSE.txt`. The screen of a virtual machine is drawn by [noVNC](https://github.com/novnc/noVNC) 1.7.0 (MPL 2.0, not changed, only packed into one file), see `lib/LICENSE-novnc.txt`
 
 ## Just looking?
 
