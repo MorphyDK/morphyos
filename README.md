@@ -35,6 +35,16 @@ A machine with **Start at boot** turned off in Proxmox counts as switched off on
 
 ![The lock screen](docs/lock.jpg)
 
+## Make it yours
+
+Drag the icons and the boxes where you want them. MorphyOS shows where they land, moves what is in the way, and remembers it on all your computers. Drop an icon on another one, and they change places.
+
+- **Right click on the desktop:** add a service, change the wallpaper, or put everything back
+- **Right click on an icon:** open it, see the details, or give it another name, icon and colour
+- **Without a mouse:** Alt and the arrow keys move the icon that is selected
+
+On a phone the icons keep their own order.
+
 ## Storage
 
 Every NAS is an icon on the desktop. Open it to see its drives, and click a drive for its health, model and temperature.
@@ -54,15 +64,23 @@ apt update && apt install -y curl && bash -c "$(curl -fsSL https://raw.githubuse
 
 3. Choose a name and a password
 4. Open `http://` and the address of the container. The page helps your device to a secure connection
-5. Log in and connect Proxmox. MorphyOS shows every step, and your machines come by themselves
+5. Log in. A short guide opens and helps you connect your Proxmox host, step by step. Your machines then come by themselves
 
 Everything else is in the **MorphyOS menu** in the top left corner:
 
-- **Connections:** Proxmox Host, Proxmox Backup Server, a UPS and NAS boxes via SNMP, and Plex
-- **Services:** your own icons, such as a router, a website or a program in Docker. MorphyOS can tell you if one stops answering
+- **Getting started:** the short guide, whenever you want it
+- **Connections:** what MorphyOS looks at. Every page tells you what to do on the other side first
+  - **API connection:** Proxmox Host and Proxmox Backup Server
+  - **SNMP connection:** a UPS with a network card, and NAS boxes
+  - **Plex connection:** who is watching
+- **Services:** your own icons, such as a router, a website or a program in Docker. Add, manage and delete them here. MorphyOS can tell you if one stops answering
 - **Updates for your machines:** how many are waiting, update one or all, and restart. You turn it on yourself, with one line that is the same for every Debian or Ubuntu machine. Plex waits while somebody watches
 - **Terminal:** `status`, `update plex` and more. Type `ssh plex` and you are logged in to the machine, right there in the window
 - **Update MorphyOS:** a dot shows when a new version is ready. If it does not start, the version you had comes back by itself
+
+![Connections in the MorphyOS menu](docs/menu.jpg)
+
+![The short guide](docs/guide.jpg)
 
 ![Services](docs/services.jpg)
 

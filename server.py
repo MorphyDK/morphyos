@@ -688,7 +688,7 @@ def build(cfg):
         rows = {r["h"]: r for r in power_rows()}
         h = now // 3600
         data = {"version": version(), "newer": newer(), "name": owner(cfg), "now": now,
-                "job": UP.job_view(),
+                "job": UP.job_view(), "layout": cfg.get("layout"),
                 "services": [{k: v.get(k) for k in ("id", "name", "g", "url")} | dict(zip("ab", COLOURS.get(v.get("color"), COLOURS["blue"]))) |
                              {"on": None if v["id"] not in R["svc"] else R["svc"][v["id"]] is not None} for v in cfg.get("services") or []],
                  "setup": pve_ready(cfg), "host": node["name"] if node else "", "err": R["err"],
@@ -1034,6 +1034,8 @@ class Web(Base):
             change_config(lambda c: c.update(services=[v for v in c.get("services") or [] if v["id"] != a.get("id")]))
         elif what == "machine":
             save_machine(a)
+        elif what == "layout":
+            save_layout(a)
         elif what == "name":
             name = clean_name(a.get("name"))
             if not name:
@@ -1321,6 +1323,20 @@ def save_service(a):
         v["id"] = secrets.token_hex(4)
         lst.append(v)
     change_config(go)
+
+
+def save_layout(a):
+    """Where you have put your icons and boxes. Icons: column and row. Boxes: pixels. Below zero counts from the other side."""
+    out = {}
+    for part, most in (("icons", 200), ("boxes", 5000)):
+        d = a.get(part)
+        if not isinstance(d, dict) or len(d) > 400:
+            raise No("That did not look right")
+        for k, v in d.items():
+            if not re.fullmatch(r"[^\x00-\x1f]{1,60}", str(k)) or not isinstance(v, list) or len(v) != 2 or not all(type(n) is int and -most <= n <= most for n in v):
+                raise No("That did not look right")
+        out[part] = d
+    change_config(lambda c: c.update(layout=out) if any(out.values()) else c.pop("layout", None))
 
 
 def save_machine(a):
