@@ -40,7 +40,17 @@ def ticket(sid, target):
             raise ValueError("There are already 8 terminals open. Close one first")
         t = secrets.token_urlsafe(32)
         _tickets[t] = (now + 30, sid, target)
-        return t
+    timer = threading.Timer(31, _drop, (t,))     # never used: a screen that is already open must not stay open
+    timer.daemon = True
+    timer.start()
+    return t
+
+
+def _drop(t):
+    with _lock:
+        v = _tickets.pop(t, None)
+    if v and v[2].get("pve"):
+        v[2]["pve"][0].close()
 
 
 def take(t, sid):

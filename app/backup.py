@@ -120,6 +120,9 @@ def check(p, version):
     if any(not re.fullmatch(r"\d{1,9}", k) or not isinstance(e, dict) or not re.fullmatch(ip, str(e.get("ip"))) for k, e in (cfg.get("updates") or {}).items()) or \
             not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}", str(cfg.get("plex") or "x")):
         raise bad
+    if any(not isinstance(s, dict) or not re.match(r"https?://", str(s.get("url"))) for s in cfg.get("services") or []) or \
+            any(not isinstance(m, dict) or not re.match(r"https?://", str(m.get("url") or "http://")) for m in (cfg.get("machines") or {}).values()):
+        raise bad
     for k in ("update_key", "plex_key", "shell_key"):
         if (k in files) != (k + ".pub" in files) or k in files and not files[k].startswith(b"-----BEGIN OPENSSH PRIVATE KEY-----"):
             raise ValueError("One of the keys in the backup is damaged")

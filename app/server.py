@@ -7,9 +7,10 @@ Shows your homelab as a desktop in the browser. Python standard library only, ru
   Settings ........... /var/lib/morphyos   (passwords and tokens, readable only for this user)
 
 It reads from Proxmox, the backup server, the UPS and the NAS, and can't change anything there. A machine can only be
-updated or restarted from here when you have set it up for that yourself (updates.py). The web page can change
-MorphyOS' own settings, after a login, and open a terminal to a machine (shell.py), where the machine itself asks who you are. Connections (tokens and addresses) also ask for the password again, and a token or a
-community can be written, but never read back.
+updated or restarted from here when you have set it up for that yourself (updates.py). After a login, the web page can
+change MorphyOS' own settings, open a terminal to a machine (shell.py) and show the screen of a virtual machine
+(screen.py). There, the machine itself asks who you are. Connections, terminals and screens also ask for the password
+again, and a token or a community can be written, but never read back.
 """
 import argparse
 import base64
@@ -129,6 +130,13 @@ def check_password(pw, stored):
 _fails, _fails_lock = {}, threading.Lock()
 
 
+def told(text, ip):
+    """A line in the history about somebody at the door."""
+    if _h["events"] is not None:
+        with _lock:
+            note("pr" if "wrong" in text else "up", "warn" if "wrong" in text else "", text, "From " + ip)
+
+
 def login_attempt(ip):
     """Counted BEFORE the password is checked, so many guesses at once can't slip past. Five wrong = wait a minute."""
     now = time.time()
@@ -139,7 +147,7 @@ def login_attempt(ip):
         if until > now:
             return False
         _fails[ip] = (n + 1, now + 60 if n + 1 >= 5 else 0, now)
-        return True
+    return True
 
 
 def login_ok(ip):
@@ -770,6 +778,7 @@ def do_updates(_cfg):
 
 
 _full_check = {"t": 0}
+UP.halt = lambda: "The power is out. Updates wait until it is back" if (R["ups"] or {}).get("onBattery") else ""
 
 
 def watch(cfg):
@@ -919,7 +928,7 @@ def every(sec, fn, first=0):
 
 def start_readings():
     for sec, fn, first in ((10, do_pve, 0), (10, do_ups, 0), (60, do_nas, 0), (60, do_pbs, 0), (5, build, 1),
-                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (3, do_plex, 2), (30, do_pihole, 2), (30, do_services, 1), (21600, do_latest, 20), (21600, do_logos, 4), (600, do_updates, 25)):
+                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (3, do_plex, 2), (30, do_pihole, 2), (30, do_services, 1), (21600, do_latest, 20), (21600, do_logos, 4), (600, do_updates, 25), (86400, do_old, 60)):
         every(sec, fn, first)
 
 
@@ -1032,6 +1041,30 @@ def desktop():
 class Server(ThreadingHTTPServer):
     request_queue_size = 128
     daemon_threads = True
+    most, each = 300, 100                    # connections at once: in all, and from one address. A desktop uses about six
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.now, self.gate = {}, threading.Lock()
+
+    def process_request(self, request, client_address):
+        ip = client_address[0]
+        with self.gate:
+            full = sum(self.now.values()) >= self.most or self.now.get(ip, 0) >= self.each
+            if not full:
+                self.now[ip] = self.now.get(ip, 0) + 1
+        if full:
+            return self.shutdown_request(request)
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            with self.gate:
+                self.now[client_address[0]] -= 1
+                if not self.now[client_address[0]]:
+                    del self.now[client_address[0]]
 
     def handle_error(self, request, client_address):
         pass                                 # a device that doesn't trust the certificate yet hangs up: normal noise
@@ -1164,6 +1197,7 @@ class Web(Base):
             return self.json({"error": "Rejected"}, 400)
         if self.path == "/api/login":
             if self.password(body.get("password")):
+                told("Logged in to MorphyOS", self.client_address[0])
                 self.json({"ok": True}, extra=[("Set-Cookie", f"{COOKIE}={session_new()}; Max-Age={SESSION}; {flags}")])
             return
         if not session_ok(self.token()):
@@ -1253,6 +1287,8 @@ class Web(Base):
             self.json({"error": "Too many attempts. Wait a minute"}, 429)
         elif not isinstance(pw, str) or len(pw) > 200 or not check_password(pw, stored):
             time.sleep(.8)
+            if _fails.get(ip, (0,))[0] == 5:     # told about once, not for every guess after that
+                told("Five wrong passwords in a row", ip)
             self.json({"error": "Wrong password"}, 403)
         else:
             login_ok(ip)
@@ -1260,7 +1296,7 @@ class Web(Base):
         return False
 
     def change(self, what, a, flags):
-        """MorphyOS' own settings. Nothing in here can reach into a machine."""
+        """Everything you can change. What reaches further than the looks also asks for the password again."""
         part, _, kind = what.partition("/")
         if what == "sure":
             if self.password(a.get("password")):
@@ -1706,6 +1742,12 @@ def restart_self():
     threading.Thread(target=go, daemon=True).start()
 
 
+def do_old(_cfg):
+    """What "Undo the last restore" remembers holds your keys. After a month it is thrown away."""
+    if 0 < undo_at() < time.time() - 30 * 86400:
+        os.unlink(at(backup.UNDO))
+
+
 def undo_at():
     try:
         return int(os.path.getmtime(at(backup.UNDO)))
@@ -1866,6 +1908,10 @@ def shell_change(what, a, sid):
             shell.make_key(STATE, a.get("words"))
         elif what == "drop":
             shell.drop_key(STATE)
+            old = read_json(backup.UNDO, {})     # it must not live on in what "Undo the last restore" remembers
+            if any(k in (old.get("files") or {}) for k in ("shell_key", "shell_key.pub")):
+                old["files"] = {k: v for k, v in old["files"].items() if not k.startswith("shell_key")}
+                write_json(backup.UNDO, old)
         elif what == "forget" and re.fullmatch(r"\d{1,9}", str(a.get("id"))):      # a machine that was made again has a new fingerprint
             f = os.path.join(STATE, "machines", f"{a['id']}.shell")
             if os.path.exists(f):

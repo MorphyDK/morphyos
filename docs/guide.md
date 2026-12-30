@@ -1,0 +1,103 @@
+# The guide
+
+How to use MorphyOS, once it is installed. [Back to the front page](../README.md)
+
+## The MorphyOS menu
+
+It is in the top left corner.
+
+![The MorphyOS menu](menu.jpg)
+
+- **Getting started:** the short guide, whenever you want it
+- **Connections:** what MorphyOS looks at. Every page tells you what to do on the other side first
+- **Services:** your own icons, such as a router, a website or a program in Docker. MorphyOS can tell you if one stops answering
+- **Updates for your machines:** how many are waiting, update one or all, and restart
+- **Settings:** wallpaper, glass, logos and animations
+- **Backup of MorphyOS:** save everything you have set up, or bring it back
+
+## Signs on the desktop
+
+- **Red number** on an icon: updates that are waiting
+- **Yellow number with a play sign** on Plex: how many are watching
+- **The bell:** what happened last. A blue dot means that there is something new. You can pause the small messages there
+- **The Plex box** comes alive when somebody watches: straight from the server at home, by satellite away from home
+
+## Updates
+
+Press **Update** on a machine, or **Update all**. You see how far it is, which package it works on, and what the machine says. You can close the window, the update goes on.
+
+![An update that is complete](update.jpg)
+
+After a kernel update MorphyOS recommends a restart. Nothing restarts by itself. After that, **Clean up** shows you which old kernels and libraries can go.
+
+**A new machine:** create it in Proxmox, copy the line under **Set up more machines**, and paste it as root in the Console of the machine. Does it say `curl: command not found`? Run `apt update && apt install -y curl` first.
+
+You need a **new line on all machines** if you install MorphyOS from scratch or give it another address.
+
+## The Terminal
+
+| Type | What happens |
+|---|---|
+| `status` | How is everything? |
+| `list`, `show plex` | All machines, or the details of one |
+| `update plex`, `update all` | Install updates. It asks first |
+| `reboot plex` | Restart a machine. It asks first |
+| `ssh plex` | Log in to the machine |
+| `screens`, `screen windows11` | Which machines have a screen, and open one |
+| `backup`, `power`, `history` | Backups, the UPS, and what has happened |
+| `help` | Everything you can type |
+
+Press **Tab** to fill in the rest of a name.
+
+### Log in with ssh
+
+**The first time:** open the MorphyOS menu, then **Terminal key**. Choose your words and press **Make the key**. Then copy the line under **Updates for your machines** and paste it as root on each machine, once.
+
+**Every time after that:** type `ssh plex`, type your words and press Enter. You are in. Type `exit` to come back.
+
+**Nothing shows while you type your words.** No letters, no dots, and the cursor stands still. That is how SSH hides a secret. MorphyOS tells you when it waits for your words, and a green light shows that your typing arrives.
+
+**If it does not work:**
+
+- *That was not right:* type the words again. You have three tries. Capital letters matter
+- *It does not know your terminal key yet:* the line has not been pasted on that machine, or you have made a new key since
+- *You forgot the words:* nobody can show them to you. Make a new key under **Terminal key**, and paste the new line on your machines
+
+## Screens
+
+Press **Screen** on a virtual machine, or right click on its icon. The first time, a guide tells you what to press in Proxmox. There is nothing to install in the machine.
+
+- **Ctrl Alt Del** and **Full screen** are at the top of the window. On a phone there is also **Keyboard**
+- A machine without a desktop shows a black screen with text. For daily work `ssh` is faster, but the screen also works when the network of the machine does not
+- If you log in on a black screen, type `exit` before you close the window. Otherwise it is still logged in the next time
+- There is no sound. If you want that, right click on the icon and get a **File for Remote Desktop**, when the machine has it turned on
+
+## Your own look
+
+![Clear glass](glass.jpg)
+
+- **Drag** the icons and the boxes where you want them. It is remembered on all your computers. On a phone the icons keep their own order
+- **Right click on an icon** to give it another name, logo or colour, or to hide it
+- **Right click on the desktop** to add a service, change the wallpaper, or put everything back
+- **Your own picture:** Settings, then **Use your own picture**. Click on what matters most in it, and that part stays in view. The place and the camera are removed before it is saved
+- **Glass look:** Frosted blurs what is behind, Clear is clean glass
+- **The menu bar:** choose for each box if it is at the top, on the desktop, both or not at all
+
+![The menu bar and Pi-hole](bar.jpg)
+
+Every NAS is an icon too. Open it to see its drives, and click a drive for its health and temperature.
+
+![The drives in a NAS](storage.jpg)
+
+## Backup of MorphyOS
+
+One file with everything you have set up: connections, icons, looks, history, and the keys for your machines. Your machines themselves are not in it. Proxmox takes care of those.
+
+- The file is locked with a password you choose. **Nobody can open it without, so remember it**
+- To restore, choose the file and type its password. You see what is in it before anything is changed, and you can undo it
+- Your MorphyOS password is not in the file, and stays the one you use today
+- On a new container, give MorphyOS the same address as before. Your machines only listen to that address
+
+## How the pictures were made
+
+The wallpapers are not photos. They are computed from scratch by `tools/wallpaper.c`. The drives, the chips, the safe, the satellite and the house are our own 3D models, made with Blender by `tools/drives.py` and `tools/parts.py`.

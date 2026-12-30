@@ -345,7 +345,7 @@ def agent_on(conf):
     return a.startswith("1") or "enabled=1" in a
 
 
-IPV4 = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
+IPV4 = re.compile(r"^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$")
 SKIP_IFACES = ("lo", "docker", "br-", "veth", "virbr", "tailscale", "wg")
 
 
@@ -366,7 +366,9 @@ def _guest_ips(cfg, node, g):
             ips = []
     except PveError:
         ips = []
-    return key, [ip for ip in ips if IPV4.match(ip) and not ip.startswith("127.")]
+    # a machine tells its own address, so it is not believed blindly: it can't say that it is the Proxmox host
+    host = ip_of(urllib.parse.urlsplit(cfg["pve_url"]).hostname)
+    return key, [ip for ip in ips if IPV4.match(ip) and not ip.startswith(("127.", "0.", "169.254.")) and int(ip.split(".")[0]) < 224 and ip != host]
 
 
 # ---------------------------------------------------------------- Proxmox Backup Server

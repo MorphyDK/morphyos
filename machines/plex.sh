@@ -15,7 +15,15 @@ ok(){ echo -e "   \033[1;32m✓\033[0m $*"; }
 die(){ echo -e "   \033[1;31m✗\033[0m $*"; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "Run as root"
-drop(){ [[ -f "$AK" ]] || return 0; local t; t="$(mktemp)"; grep -vE "ssh-ed25519 [A-Za-z0-9+/=]+ $MARK\$" "$AK" > "$t"; cat "$t" > "$AK"; rm -f "$t"; }
+# Takes our own line out of the list of keys. The new list is written beside the old one and only then put in its
+# place, so your other keys are safe even if the disk is full.
+drop(){
+  [[ -s "$AK" ]] || return 0
+  local ak new; ak="$(readlink -f "$AK")"; new="$(mktemp "$ak.XXXXXX")" || die "Could not write in /root/.ssh. Is the disk full? Nothing was changed"
+  grep -vE "ssh-ed25519 [A-Za-z0-9+/=]+ $MARK\$" "$ak" > "$new"
+  # as many lines as there should be? Only then does it take the place of the old one
+  [[ "$(grep -c '' "$new")" == "$(grep -cvE "ssh-ed25519 [A-Za-z0-9+/=]+ $MARK\$" "$ak")" ]] && chmod 600 "$new" && mv -f "$new" "$ak" || { rm -f "$new"; die "Could not write in /root/.ssh. Is the disk full? Nothing was changed"; }
+}
 
 if [[ "${1:-}" == "--remove" ]]; then
   drop; rm -f "$SCRIPT"; ok "Removed. MorphyOS can no longer see who is watching"; exit 0

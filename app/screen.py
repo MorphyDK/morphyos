@@ -116,6 +116,14 @@ def enter(cfg, door):
         raise
 
 
+def alive(s):
+    """A computer that fell asleep never says goodbye. Asked for a sign of life, it is noticed after about three minutes."""
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    for k, v in (("TCP_KEEPIDLE", 60), ("TCP_KEEPINTVL", 30), ("TCP_KEEPCNT", 4)):
+        if hasattr(socket, k):
+            s.setsockopt(socket.IPPROTO_TCP, getattr(socket, k), v)
+
+
 def full():
     return len(_open) >= MOST
 
@@ -132,6 +140,7 @@ def join(browser, pve, first, still_in):
     try:
         for s in other:
             s.setblocking(False)
+            alive(s)
             s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)      # a key or a move of the mouse goes on right away
         while True:
             ready = [s for s in other if s.pending() and len(wait[other[s]]) < ROOM]

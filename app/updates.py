@@ -66,6 +66,7 @@ class Updates:
         self.busy = threading.Lock()         # one check at a time
         self.wait = None                     # what is waiting: {id: {n, s, reboot, at}}
         self.job = {"n": 0, "running": False, "order": [], "g": {}, "lines": []}
+        self.halt = lambda: ""               # a reason not to start on the next machine, e.g. a power cut
         self.sad = set()                     # ids where the newer script could not be fetched the last time
         self.calm = {}                       # id -> until when a restart of our own is no fault
 
@@ -229,6 +230,8 @@ class Updates:
     # ---- updating
     def start(self, plan):
         """plan: [(id, name, reason to skip it or "")]. One machine at a time, so a bad update can be stopped in time."""
+        if no := self.halt():
+            raise Trouble(no)
         have = self.ready()
         with self.lock:
             if self.job["running"]:
@@ -250,6 +253,9 @@ class Updates:
                     continue
                 if job["stop"]:
                     g.update(state="skipped", why="Stopped by you")
+                    continue
+                if no := self.halt():
+                    g.update(state="skipped", why=no)
                     continue
                 self._one(job, gid, g, have[gid]["ip"])
         except Exception as exc:             # noqa: BLE001 - whatever happens, the job must end
