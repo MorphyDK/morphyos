@@ -238,6 +238,92 @@ COLOURS = {"blue": ("#5b9df0", "#2450a5"), "teal": ("#43b39a", "#17695f"), "gree
            "orange": ("#ef8a4b", "#a5461a"), "red": ("#ef6461", "#a02b3c"), "pink": ("#e069b4", "#8a2c86"), "purple": ("#8d7bf0", "#4b36a8"), "grey": ("#8fa1bd", "#46566f")}
 
 
+# ---- real logos, from the collection dashboard-icons on GitHub. MorphyOS fetches each one once and keeps it,
+# so your browser never asks anybody but MorphyOS. Without one, or with logos turned off, our own icons are used.
+
+LOGO_FROM = "https://raw.githubusercontent.com/homarr-labs/dashboard-icons/main/"
+LOGOS = [(re.compile(rx, re.I), name) for rx, name in (
+    (r"morphy-?os|dashboard", ""), (r"plex", "plex"), (r"pi-?hole", "pi-hole"), (r"adguard", "adguard-home"), (r"overseerr", "overseerr"),
+    (r"jellyseerr", "jellyseerr"), (r"seerr", "seerr"), (r"jellyfin", "jellyfin"), (r"immich", "immich"), (r"swizzin", "swizzin"), (r"heimdall", "heimdall"),
+    (r"portainer", "portainer"), (r"docker", "docker-moby"), (r"backup|(^|[^a-z])pbs([^a-z]|$)", "proxmox-backup-server"), (r"(^|[^a-z])(ups|nut)([^a-z]|$)", "ups"),
+    (r"home[ -]?assistant|hass", "home-assistant"), (r"nextcloud", "nextcloud"), (r"unifi", "unifi"), (r"nginx", "nginx-proxy-manager"),
+    (r"proton", "proton-vpn"), (r"wire-?guard|^wg|vpn|torguard", "wireguard"), (r"^win(dows)?[ -]?11", "windows-11"), (r"^win", "microsoft-windows"),
+    (r"proxmox|^pve$", "proxmox"), (r"synology|^(ds|rs)\d{3}", "synology"), (r"qnap", "qnap"), (r"truenas", "truenas"),
+    (r"ubuntu", "ubuntu-linux"), (r"debian", "debian-linux"))]
+LOGO_OK = re.compile(r"[a-z0-9][a-z0-9.-]{0,60}")
+_logos = {"names": None, "bad": {}}
+_logo_gate = threading.Semaphore(4)
+
+
+def logo_names():
+    if _logos["names"] is None:
+        _logos["names"] = frozenset(n for n in read_json("logos.json", []) if isinstance(n, str))
+    return _logos["names"]
+
+
+def do_logos(cfg):
+    """The list of names, once a week. Only so you can search in it."""
+    if cfg.get("logos") is False or (logo_names() and time.time() - os.path.getmtime(at("logos.json")) < 7 * 86400):
+        return
+    with urllib.request.urlopen(LOGO_FROM + "tree.json", timeout=30) as fh:
+        names = sorted({n[:-5] for n in json.loads(fh.read(5_000_000)).get("webp") or [] if n.endswith(".webp") and LOGO_OK.fullmatch(n[:-5])})
+    if len(names) > 100:
+        write_json("logos.json", names)
+        _logos["names"] = frozenset(names)
+
+
+def logo_for(name, own=""):
+    """Which logo belongs to this name? own: what you have chosen yourself ("none" = our own icon)."""
+    if own:
+        return "" if own == "none" else own
+    for rx, logo in LOGOS:
+        if rx.search(name):
+            return logo
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    return slug if slug in logo_names() else ""
+
+
+def logo_search(q):
+    q = re.sub(r"[^a-z0-9]+", "-", str(q or "").lower()).strip("-")
+    if len(q) < 2:
+        return []
+    return sorted((n for n in logo_names() if q in n), key=lambda n: (n != q, not n.startswith(q), len(n), n))[:24]
+
+
+def logo_file(name):
+    """The picture itself, or None. Only names from the list can be asked for, and only a real WebP picture is kept."""
+    if not LOGO_OK.fullmatch(name) or name not in logo_names() and name not in {x[1] for x in LOGOS}:
+        return None
+    path = os.path.join(at("logos"), name + ".webp")
+    with contextlib.suppress(OSError), open(path, "rb") as fh:
+        return fh.read()
+    if time.time() - _logos["bad"].get(name, 0) < 1800:
+        return None
+    try:
+        with _logo_gate, urllib.request.urlopen(LOGO_FROM + "webp/" + name + ".webp", timeout=10) as fh:
+            body = fh.read(1_000_001)
+        if len(body) > 1_000_000 or body[:4] != b"RIFF" or body[8:12] != b"WEBP":
+            raise ValueError("not a picture")
+    except (OSError, ValueError):
+        _logos["bad"][name] = time.time()
+        return None
+    with contextlib.suppress(OSError):
+        os.makedirs(at("logos"), mode=0o700, exist_ok=True)
+        if len(os.listdir(at("logos"))) < 1000:
+            tmp = f"{path}.{threading.get_ident()}"
+            with open(tmp, "wb") as fh:
+                fh.write(body)
+            os.replace(tmp, path)
+    return body
+
+
+def logo_choice(a):
+    n = str(a.get("logo") or "")
+    if n and n != "none" and n not in logo_names():
+        raise No("Unknown logo")
+    return n
+
+
 def face(cfg, g):
     """How a machine is shown: a guess from its name, and what you have chosen yourself on top."""
     f = dict(look(g["name"], g["id"])[0])
@@ -248,6 +334,7 @@ def face(cfg, g):
         f["g"] = own["g"]
     if own.get("color") in COLOURS:
         f["a"], f["b"] = COLOURS[own["color"]]
+    f["logo"] = logo_for(g["name"], own.get("logo"))
     return f
 
 
@@ -714,9 +801,9 @@ def build(cfg):
         rows = {r["h"]: r for r in power_rows()}
         h = now // 3600
         data = {"version": version(), "newer": newer(), "name": owner(cfg), "now": now,
-                "job": UP.job_view(), "layout": cfg.get("layout"), "hidden": cfg.get("hidden") or [],
+                "job": UP.job_view(), "layout": cfg.get("layout"), "hidden": cfg.get("hidden") or [], "logos": cfg.get("logos") is not False,
                 "services": [{k: v.get(k) for k in ("id", "name", "g", "url")} | dict(zip("ab", COLOURS.get(v.get("color"), COLOURS["blue"]))) |
-                             {"on": None if v["id"] not in R["svc"] else R["svc"][v["id"]] is not None} for v in cfg.get("services") or []],
+                             {"logo": logo_for(v["name"], v.get("logo")), "on": None if v["id"] not in R["svc"] else R["svc"][v["id"]] is not None} for v in cfg.get("services") or []],
                  "setup": pve_ready(cfg), "host": node["name"] if node else "", "err": R["err"],
                 "pve": node and {"cpu": round(node["cpu"], 1), "mem": round(node["mem"], 1), "up": node["uptime"], "ver": (node["version"] or [""])[0],
                                  "disk": round(100 * sum(s["used"] for s in local) / (sum(s["total"] for s in local) or 1), 1) if local else None},
@@ -729,8 +816,8 @@ def build(cfg):
                 "plex": plex_view(cfg),
                 "pihole": R["pihole"] and {**R["pihole"], "web": f"https://{cfg['pihole']['host']}:{cfg['pihole']['port']}/admin/" if cfg.get("pihole") else ""},
                 "bar": bar(cfg),
-                "nas": [{"name": b["name"], "ok": False, "always": b["always"], "error": b["error"]} if not b["ok"] else
-                        {"name": b["name"], "ok": True, "model": b["model"], "temp": b["temp"], "generic": bool(b.get("generic")),
+                "nas": [{"name": b["name"], "ok": False, "always": b["always"], "error": b["error"], "logo": logo_for(b["name"])} if not b["ok"] else
+                        {"name": b["name"], "ok": True, "model": b["model"], "logo": logo_for(b["model"] or "") or logo_for(b["name"]), "temp": b["temp"], "generic": bool(b.get("generic")),
                          "used": nas_space(b)[0], "total": nas_space(b)[1], "web": b.get("web"),
                          "disks": [[d["name"], d["status"], d["model"][:40], d["temp"] if isinstance(d["temp"], int) else 0] for d in b["disks"]]} for b in R["nas"]]}
         _page.update(body=json.dumps(data, ensure_ascii=False).encode(), at=now)
@@ -775,7 +862,7 @@ def every(sec, fn, first=0):
 
 def start_readings():
     for sec, fn, first in ((10, do_pve, 0), (10, do_ups, 0), (60, do_nas, 0), (60, do_pbs, 0), (5, build, 1),
-                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (3, do_plex, 2), (30, do_pihole, 2), (30, do_services, 1), (21600, do_latest, 20), (600, do_updates, 25)):
+                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (3, do_plex, 2), (30, do_pihole, 2), (30, do_services, 1), (21600, do_latest, 20), (21600, do_logos, 4), (600, do_updates, 25)):
         every(sec, fn, first)
 
 
@@ -946,6 +1033,13 @@ class Web(Base):
         if path in FILES:
             with open(APP + path, "rb") as fh:
                 return self.send(fh.read(), FILES[path], keep="max-age=604800")
+        if path.startswith("/logo/"):
+            body = logo_file(path[6:].removesuffix(".webp")) if path.endswith(".webp") and session_ok(self.token()) and config().get("logos") is not False else None
+            return self.send(body, "image/webp", keep="private, max-age=604800") if body else self.json({"error": "Not found"}, 404)
+        if path == "/api/logos":
+            if not session_ok(self.token()):
+                return self.json({"error": "You need to log in"}, 401)
+            return self.json({"names": logo_search((urllib.parse.parse_qs(self.path.partition("?")[2]).get("q") or [""])[0][:60])})
         if path == "/api/hello":             # the only thing told before the login: whose desktop this is
             return self.json({"name": owner(config())})
         if path == "/api/setup":
@@ -1074,6 +1168,9 @@ class Web(Base):
             change_config(lambda c: c.update(services=[v for v in c.get("services") or [] if v["id"] != a.get("id")]))
         elif what == "machine":
             save_machine(a)
+        elif what == "logos":
+            change_config(lambda c: c.update(logos=a.get("on") is True))
+            kick("do_logos")
         elif what == "bar":
             save_bar(a.get("key"), a.get("on") is True)
         elif what == "hide":
@@ -1389,7 +1486,7 @@ def url_host(u):
 
 def save_service(a):
     v = {"id": str(a.get("id") or ""), "name": clean_name(a.get("name")), "url": url_ok(a.get("url")), "watch": a.get("watch") is True,
-         "g": a.get("g") if a.get("g") in GLYPHS else "globe", "color": a.get("color") if a.get("color") in COLOURS else "blue"}
+         "g": a.get("g") if a.get("g") in GLYPHS else "globe", "color": a.get("color") if a.get("color") in COLOURS else "blue", "logo": logo_choice(a)}
     if not v["name"]:
         raise No("Give it a name")
     def go(c):
@@ -1449,7 +1546,7 @@ def save_machine(a):
     gid = str(a.get("id") or "")
     if not re.fullmatch(r"\d{1,9}", gid):
         raise No("Unknown machine")
-    own = {"name": clean_name(a.get("name")), "g": a.get("g") if a.get("g") in GLYPHS else "", "color": a.get("color") if a.get("color") in COLOURS else "", "url": url_ok(a.get("url"), True)}
+    own = {"name": clean_name(a.get("name")), "g": a.get("g") if a.get("g") in GLYPHS else "", "color": a.get("color") if a.get("color") in COLOURS else "", "url": url_ok(a.get("url"), True), "logo": logo_choice(a)}
     own = {k: x for k, x in own.items() if x}
     def go(c):
         m = c.setdefault("machines", {})

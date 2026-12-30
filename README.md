@@ -47,6 +47,12 @@ Drag the icons and the boxes where you want them. MorphyOS shows where they land
 
 On a phone the icons keep their own order.
 
+### Real logos
+
+Your machines and services get their real logos by themselves: Plex, Pi-hole, Immich, Windows and thousands more. Wrong one? Right click on the icon, press **Edit**, and search for another. You can also use one of our own icons, or turn all the logos off in **Settings**.
+
+The logos come from [dashboard-icons](https://github.com/homarr-labs/dashboard-icons) and belong to their owners. They are not a part of MorphyOS: it fetches the ones you use from GitHub, once, and keeps them. The pictures on this page show our own icons.
+
 ### The menu bar
 
 The bar at the top can show small versions of Proxmox, Power, Backup, Pi-hole, Plex and Storage. Turn each one on or off in the MorphyOS menu under **Menu bar**, or on its page in Connections. Click on one to open it. If there is not enough room, the small numbers go first.
@@ -197,6 +203,7 @@ You never need the words for the update and restart buttons, or to paste the lin
 - Your password is only ever sent over https, and five wrong tries lock the login for a minute
 - The web page can change the settings of MorphyOS itself. Connections, setting up updates and opening a terminal also ask for your password again
 - **The terminal** runs the ordinary `ssh`. The machine itself asks who you are, and MorphyOS never saves or logs what you type. It only opens to machines that Proxmox knows, never to the Proxmox host, and every login is in the history. The optional terminal key is locked with your own words, which are asked for every time (`shell.sh`)
+- Real logos are fetched from GitHub by MorphyOS, never by your browser. GitHub can then see which logos your address asks for, but nothing else. Turn them off in Settings if you don't want that
 - Tokens and SNMP communities can be written, but never read back
 - For updates, a machine gets one script that knows eight words: hello, check, count, run, reboot, selfupdate, remove and removeall (`update.sh`). The key can run that script and nothing else, only from the address of MorphyOS. The Proxmox host is refused
 - An update of MorphyOS itself always comes from this repository, and is done by a separate part of the system
