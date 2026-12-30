@@ -219,7 +219,7 @@ def port_open(host, port):
 
 now_ = lambda: int(time.time())
 R = {"node": None, "guests": [], "err": "", "at": 0, "ips": {}, "web": {}, "storage": [], "disks": [], "next": None, "log": {}, "pvepbs": [],
-     "ups": None, "nas": [], "pbs": None, "cpu": {}}
+     "ups": None, "nas": [], "pbs": None, "cpu": {}, "plex": None, "seen": 0}
 _pbs_state = {}
 _lock = threading.RLock()
 
@@ -334,6 +334,27 @@ def do_pbs(cfg):
         r = {"ok": False, "why": exc.why, "error": str(exc)}
     with _lock:
         R["pbs"] = r
+
+
+_plex_at = {"t": 0}
+
+
+def do_plex(cfg):
+    """Who is watching. Only asked while somebody has the desktop open."""
+    host = cfg.get("plex")
+    if not host:
+        with _lock:
+            R["plex"] = None
+        return
+    if time.time() - R["seen"] > 30 or time.time() - _plex_at["t"] < 12:
+        return
+    try:
+        now = src.plex_ask(host, at("plex_key"), at("plex_known"))
+    except OSError:
+        now = None                           # unknown is never shown as "nobody is watching"
+    _plex_at["t"] = time.time()
+    with _lock:
+        R["plex"] = {"host": host, "now": now}
 
 
 # ---------------------------------------------------------------- watts per hour, the last day
@@ -571,11 +592,22 @@ def build(cfg):
                               {"ok": True, "pct": u["charge"], "min": u["minutes"], "load": u["load"], "w": u["watts"],
                                "bat": u["onBattery"], "hours": [[round(rows[x]["sum"] / rows[x]["n"]) if x in rows and rows[x]["n"] else None, bool(x in rows and rows[x]["cut"])]
                                                                 for x in range(h - 23, h + 1)]}),
+                "plex": plex_view(cfg),
                 "nas": [{"name": b["name"], "ok": False, "always": b["always"], "error": b["error"]} if not b["ok"] else
                         {"name": b["name"], "ok": True, "model": b["model"], "temp": b["temp"], "generic": bool(b.get("generic")),
                          "used": nas_space(b)[0], "total": nas_space(b)[1], "web": b.get("web"),
                          "disks": [[d["name"], d["status"], d["model"][:40], d["temp"] if isinstance(d["temp"], int) else 0] for d in b["disks"]]} for b in R["nas"]]}
         _page.update(body=json.dumps(data, ensure_ascii=False).encode(), at=now)
+
+
+def plex_view(cfg):
+    """What is playing, on the machine that Plex runs on."""
+    if not cfg.get("plex"):
+        return None
+    ip = src.ip_of(cfg["plex"])
+    gid = next((g["id"] for g in R["guests"] if ip in (R["ips"].get(str(g["id"])) or [])), None) or \
+        next((g["id"] for g in R["guests"] if "plex" in g["name"].lower()), None)
+    return {"id": gid, "now": R["plex"]["now"] if R["plex"] else []} if gid else None
 
 
 def every(sec, fn, first=0):
@@ -593,7 +625,7 @@ def every(sec, fn, first=0):
 
 def start_readings():
     for sec, fn, first in ((10, do_pve, 0), (10, do_ups, 0), (60, do_nas, 0), (60, do_pbs, 0), (5, build, 1),
-                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3)):
+                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (3, do_plex, 2)):
         every(sec, fn, first)
 
 
@@ -680,7 +712,8 @@ def tls_daily(_cfg):
 
 FILES = {"/wallpapers/aurora.jpg": "image/jpeg", "/wallpapers/dusk.jpg": "image/jpeg", "/wallpapers/moon.jpg": "image/jpeg",
          "/fonts/onest.woff2": "font/woff2", "/fonts/onest-ext.woff2": "font/woff2", "/fonts/jetbrains-mono.woff2": "font/woff2",
-         "/icon.png": "image/png", "/wallpapers/drives/hdd.webp": "image/webp", "/wallpapers/drives/nvme.webp": "image/webp"}
+         "/icon.png": "image/png", "/pictures/cpu.webp": "image/webp", "/pictures/ram.webp": "image/webp",
+         "/pictures/bolt.webp": "image/webp", "/pictures/safe.webp": "image/webp", "/wallpapers/drives/hdd.webp": "image/webp", "/wallpapers/drives/nvme.webp": "image/webp"}
 MANIFEST = json.dumps({"name": "MorphyOS", "short_name": "MorphyOS", "start_url": "/", "display": "standalone", "background_color": "#07101f",
                        "theme_color": "#07101f", "icons": [{"src": "/icon.png", "sizes": "512x512", "type": "image/png"}]}).encode()
 _html = {}
@@ -763,6 +796,7 @@ class Web(Base):
         if path == "/api/state":
             if not session_ok(self.token()):
                 return self.json({"error": "You need to log in"}, 401)
+            R["seen"] = time.time()
             return self.send(_page["body"])
         return self.json({"error": "Not found"}, 404)
 
@@ -940,9 +974,29 @@ def cli_nas():
     print(f"Connected: {name}, {r['model']}")
 
 
+def cli_plex_key():
+    """Makes the key the first time, and prints the part that is no secret."""
+    if not os.path.exists(at("plex_key")):
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "morphyos-plex", "-f", at("plex_key")], check=True, timeout=30)
+    with open(at("plex_key.pub"), encoding="utf-8") as fh:
+        print(fh.read().strip())
+
+
+def cli_plex():
+    host, _ = address(ask_lines(1)[0], 22)
+    if os.path.exists(at("plex_known")):
+        os.unlink(at("plex_known"))          # connecting again on purpose: remember the machine again
+    try:
+        now = src.plex_ask(host, at("plex_key"), at("plex_known"), first=True)
+    except OSError as exc:
+        sys.exit(str(exc))
+    change_config(lambda c: c.update(plex=host))
+    print(f"Connected to Plex: {len(now)} watching now")
+
+
 def cli_remove(what):
     def go(c):
-        if what in ("ups", "pbs"):
+        if what in ("ups", "pbs", "plex"):
             c.pop(what, None)
         else:
             c["nas"] = [b for b in c.get("nas") or [] if b["name"] != what]
@@ -959,6 +1013,7 @@ def cli_show():
     line(pve_ready(c), "Proxmox", f"{c['pve_url']}  ({c['pve_token_id']})" if pve_ready(c) else "not connected")
     line(c.get("pbs"), "Backup server", f"{c['pbs']['host']}:{c['pbs']['port']}" if c.get("pbs") else "not connected (optional)")
     line(c.get("ups"), "UPS", c["ups"]["host"] if c.get("ups") else "not connected (optional)")
+    line(c.get("plex"), "Plex", c.get("plex") or "not connected (optional)")
     for b in c.get("nas") or []:
         line(True, "NAS", f"{b['name']}  {b['host']}{'' if b.get('always') else '  (may be switched off)'}")
     if not c.get("nas"):
@@ -967,8 +1022,8 @@ def cli_show():
 
 def main():
     ap = argparse.ArgumentParser(description="MorphyOS")
-    for name in ("password", "pve", "pbs", "ups", "nas", "show"):
-        ap.add_argument("--" + name, action="store_true")
+    for name in ("password", "pve", "pbs", "ups", "nas", "plex", "plex_key", "show"):
+        ap.add_argument("--" + name.replace("_", "-"), action="store_true")
     ap.add_argument("--remove", metavar="NAME")
     ap.add_argument("--ports", nargs=2, type=int, metavar=("HTTP", "HTTPS"))
     ap.add_argument("--bind", default="0.0.0.0")
@@ -978,7 +1033,7 @@ def main():
         return cli_remove(a.remove)
     if a.ports:
         return change_config(lambda c: c.update(http_port=a.ports[0], https_port=a.ports[1]))
-    for name in ("password", "pve", "pbs", "ups", "nas", "show"):
+    for name in ("password", "pve", "pbs", "ups", "nas", "plex", "plex_key", "show"):
         if getattr(a, name):
             return globals()["cli_" + name]()
     c = config()

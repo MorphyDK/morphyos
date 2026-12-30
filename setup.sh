@@ -83,6 +83,7 @@ do_install(){
   command -v python3 >/dev/null || miss+=(python3)
   command -v openssl >/dev/null || miss+=(openssl)
   command -v curl >/dev/null || miss+=(curl)
+  command -v ssh >/dev/null || miss+=(openssh-client)
   [[ -f /etc/ssl/certs/ca-certificates.crt ]] || miss+=(ca-certificates)
   if ((${#miss[@]})); then
     say "${D}Installing ${miss[*]}…${N}"
@@ -210,7 +211,30 @@ do_nas(){
   if out="$(printf '%s\n%s\n%s\n%s\n%s\n' "$a" "$n" "$c" "$w" "$p" | mos --nas 2>&1)"; then ok "$out"; restart; else err "$out"; say "Nothing was saved."; fi
 }
 
-# ------------------------------------------------------------------ 6) password, 7) status, 8) disconnect
+# ------------------------------------------------------------------ 6) Plex
+
+do_plex(){
+  need || return 1
+  step "Connect Plex (who is watching)"
+  command -v ssh >/dev/null || { err "The program ssh is missing. Choose 1 (Update) first"; return 1; }
+  local a key out
+  a="$(ask "Address of the machine Plex runs on")"; [[ -n "$a" ]] || return 0
+  key="$(mos --plex-key)" || { err "Could not make a key"; return 1; }
+  cat <<EOF
+
+   $(echo -e "${B}Log in to the Plex machine as root${N} and paste this line there. It is one long line:")
+
+$(echo -e "${G}")bash -c "\$(curl -fsSL https://raw.githubusercontent.com/$REPO/main/plex.sh)" _ $(address) '$key'$(echo -e "${N}")
+
+   It adds one small script that answers "what is playing", and a key that can run
+   that script and nothing else, only from this address. Plex is not changed or restarted.
+
+EOF
+  read -rp "$(echo -e "   ${D}Press Enter here when it says Done over there${N}")" _
+  if out="$(printf '%s\n' "$a" | mos --plex 2>&1)"; then ok "$out"; restart; else err "$out"; say "Nothing was saved."; fi
+}
+
+# ------------------------------------------------------------------ 7) password, 8) status, 9) disconnect
 
 do_password(){
   need || return 1
@@ -238,7 +262,7 @@ do_remove(){
   need || return 1
   step "Disconnect something"
   mos --show
-  local w; w="$(ask "Type ups, pbs or the name of a NAS (Enter = nothing)")"
+  local w; w="$(ask "Type ups, pbs, plex or the name of a NAS (Enter = nothing)")"
   [[ -n "$w" ]] || return 0
   mos --remove "$w" >/dev/null && ok "$w is no longer connected" && restart
 }
@@ -264,9 +288,10 @@ while true; do
   echo -e "  ${G}3${N}  Connect the backup server"
   echo -e "  ${G}4${N}  Connect the UPS"
   echo -e "  ${G}5${N}  Connect a NAS"
-  echo -e "  ${G}6${N}  Change the password"
-  echo -e "  ${G}7${N}  Status"
-  echo -e "  ${G}8${N}  Disconnect something"
+  echo -e "  ${G}6${N}  Connect Plex"
+  echo -e "  ${G}7${N}  Change the password"
+  echo -e "  ${G}8${N}  Status"
+  echo -e "  ${G}9${N}  Disconnect something"
   echo -e "  ${Y}q${N}  Quit\n"
   read -rp "$(echo -e "  ${C}Choose${N}: ")" pick || exit 0
   case "$pick" in
@@ -275,9 +300,10 @@ while true; do
     3) do_pbs; pause ;;
     4) do_ups; pause ;;
     5) do_nas; pause ;;
-    6) do_password; pause ;;
-    7) do_status; pause ;;
-    8) do_remove; pause ;;
+    6) do_plex; pause ;;
+    7) do_password; pause ;;
+    8) do_status; pause ;;
+    9) do_remove; pause ;;
     q|Q) exit 0 ;;
   esac
 done

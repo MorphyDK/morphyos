@@ -1,7 +1,7 @@
 """MorphyOS - where the numbers come from.
 
 Everything in this file only READS: GET against Proxmox and Proxmox Backup Server, and SNMP GET against a UPS
-and a NAS. There is no code here that can start, stop, change or delete anything.
+and a NAS, and one question to Plex: what is playing. There is no code here that can start, stop, change or delete anything.
 
 Most of it comes from MorphyDK's Homelab Dashboard. Python standard library only.
 """
@@ -12,8 +12,10 @@ import os
 import re
 import socket
 import ssl
+import subprocess
 import time
 import urllib.parse
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
 TIMEOUT = 8
@@ -580,3 +582,70 @@ def pve_pbs(cfg):
     """Which backup server, datastore and namespace Proxmox saves to."""
     return [{"host": str(s["server"]), "store": str(s["datastore"]), "ns": str(s.get("namespace") or "")}
             for s in pve_get(cfg, "/storage?type=pbs") or [] if s.get("server") and s.get("datastore") and not s.get("disable")]
+
+
+# ---------------------------------------------------------------- Plex: who is watching
+# MorphyOS has a key that can only run one small script on the Plex machine (plex.sh). Whatever is asked for, the
+# script answers with what is playing. Plex's own token never leaves that machine.
+
+
+def _num(v):
+    try:
+        return max(0, int(v))
+    except (TypeError, ValueError):
+        return 0
+
+
+def plex_now(xml):
+    """What is playing, from Plex's /status/sessions. Only the fields below are kept."""
+    if not xml or "<!DOCTYPE" in xml or "<!ENTITY" in xml:
+        return []
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError:
+        return []
+    out = []
+    for el in list(root)[:20]:
+        title, show = el.get("title") or "?", el.get("grandparentTitle")
+        if el.get("type") == "episode" and show:
+            s, n = el.get("parentIndex"), el.get("index")
+            code = f"S{_num(s):02d}E{_num(n):02d} " if s and n else ""
+            title = f"{show}, {code}{title}"
+        elif show:
+            title = f"{show}, {title}"
+        elif el.get("year"):
+            title = f"{title} ({el.get('year')})"
+        user, player, tc = el.find("User"), el.find("Player"), el.find("TranscodeSession")
+        dur, off = _num(el.get("duration")), _num(el.get("viewOffset"))
+        how = "Direct"
+        if tc is not None and "transcode" in (tc.get("videoDecision"), tc.get("audioDecision")):
+            how = "Converted"
+            if tc.get("videoDecision") == "transcode" and (tc.get("transcodeHwEncoding") or tc.get("transcodeHwFullPipeline") == "1"):
+                how = "Converted by the graphics chip"
+        out.append({"title": title[:200], "user": ((user.get("title") if user is not None else "") or "")[:80],
+                    "player": ((player.get("title") or player.get("product") if player is not None else "") or "")[:80],
+                    "paused": player is not None and player.get("state") == "paused", "how": how,
+                    "pct": round(min(100, off / dur * 100), 1) if dur else None,
+                    "left": max(0, (dur - off) // 1000) if dur else None})
+    return out
+
+
+def plex_ask(host, key, known, first=False):
+    """The list of what is playing. [] = nobody. Raises OSError with a readable reason."""
+    cmd = ["ssh", "-F", "/dev/null", "-i", key, "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", f"UserKnownHostsFile={known}",
+           "-o", f"StrictHostKeyChecking={'accept-new' if first else 'yes'}", "-o", "ConnectTimeout=6", "-o", "LogLevel=ERROR", f"root@{host}", "playing"]
+    if os.environ.get("MORPHYOS_PLEX_CMD"):      # tests only
+        cmd = [os.environ["MORPHYOS_PLEX_CMD"]]
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=30, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        raise OSError(f"{host} does not answer") from None
+    if not p.stdout.startswith("MORPHYOS-PLEX 1\n"):
+        why = (p.stderr.strip().splitlines() or [""])[-1][:200]
+        raise OSError("The key was refused. Did you run the line on the Plex machine?" if "ermission denied" in why else why or f"Unexpected answer from {host}")
+    kind, _, xml = p.stdout[16:].partition("\n")
+    if kind == "STOPPED":
+        return []
+    if kind != "PLAYING" or "<MediaContainer" not in xml:
+        raise OSError("Plex does not answer on its own machine")
+    return plex_now(xml)
