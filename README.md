@@ -5,7 +5,7 @@
 ![The desktop](docs/desktop.jpg)
 
 > [!NOTE]
-> MorphyOS is on its way to version 1.0. It **only looks**, until you turn on updates for a machine yourself.
+> MorphyOS is on its way to version 1.0. It **only looks**, until you turn on updates for a machine or log in to it yourself.
 
 ## What it shows
 
@@ -15,7 +15,7 @@
 - Who is watching Plex, what they watch and how much is left
 - The Plex box comes alive when somebody watches: straight from the server at home, by satellite away from home. Animations can be turned off in Settings
 - History: what stopped, when it came back, and power cuts
-- A terminal with a fixed list of words. It is not a shell, so it can never do more than the windows
+- A terminal with simple words, and real ssh to your own machines
 
 On a phone it becomes a home screen with full-screen pages:
 
@@ -61,6 +61,7 @@ Everything else is in the **MorphyOS menu** in the top left corner:
 - **Connections:** Proxmox Host, Proxmox Backup Server, a UPS and NAS boxes via SNMP, and Plex
 - **Services:** your own icons, such as a router, a website or a program in Docker. MorphyOS can tell you if one stops answering
 - **Updates for your machines:** how many are waiting, update one or all, and restart. You turn it on yourself, with one line that is the same for every Debian or Ubuntu machine. Plex waits while somebody watches
+- **Terminal:** `status`, `update plex` and more. Type `ssh plex` and you are logged in to the machine, right there in the window
 - **Update MorphyOS:** a dot shows when a new version is ready. If it does not start, the version you had comes back by itself
 
 ![Services](docs/services.jpg)
@@ -73,11 +74,12 @@ Locked out? Type `morphyos` in the container. The same choices are there too.
 - For Plex, MorphyOS gets a key that can run one small script and nothing else (`plex.sh`). Whatever it asks for, the answer is what is playing. The token of Plex never leaves its own machine
 - The certificates of Proxmox and the backup server are remembered. If one changes, MorphyOS stops and tells you, before it sends the token
 - Your password is only ever sent over https, and five wrong tries lock the login for a minute
-- The web page can change the settings of MorphyOS itself, never anything on your machines. Connections also ask for your password again
+- The web page can change the settings of MorphyOS itself. Connections, setting up updates and opening a terminal also ask for your password again
+- **The terminal** runs the ordinary `ssh`. The machine itself asks who you are, and MorphyOS never saves or logs what you type. It only opens to machines that Proxmox knows, never to the Proxmox host, and every login is in the history. The optional terminal key is locked with your own words, which are asked for every time (`shell.sh`)
 - Tokens and SNMP communities can be written, but never read back
 - For updates, a machine gets one script that knows six words: hello, check, count, run, reboot and selfupdate (`update.sh`). The key can run that script and nothing else, only from the address of MorphyOS. The Proxmox host is refused
 - An update of MorphyOS itself always comes from this repository, and is done by a separate part of the system
-- It runs as its own user without root rights, and uses nothing but Python's standard library and openssl
+- It runs as its own user without root rights, and uses nothing but Python's standard library, openssl and ssh. The terminal window is [xterm.js](https://github.com/xtermjs/xterm.js), see `lib/LICENSE.txt`
 
 ## Just looking?
 

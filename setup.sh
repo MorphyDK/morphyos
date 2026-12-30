@@ -124,10 +124,10 @@ do_install(){
   fi
   mkdir "$tmp/x"; tar xzf "$tmp/m.tar.gz" -C "$tmp/x" --strip-components=1 --no-same-owner || { err "The download is damaged. Try again"; rm -rf "$tmp"; return 1; }
   local f
-  for f in server.py sources.py updates.py index.html welcome.html setup.sh VERSION icon.png wallpapers fonts; do
+  for f in server.py sources.py updates.py shell.py index.html welcome.html setup.sh VERSION icon.png wallpapers fonts lib; do
     [[ -e "$tmp/x/$f" ]] || { err "The download is incomplete ($f is missing)"; rm -rf "$tmp"; return 1; }
   done
-  python3 -m py_compile "$tmp/x/server.py" "$tmp/x/sources.py" "$tmp/x/updates.py" || { err "The download is damaged. Try again"; rm -rf "$tmp"; return 1; }
+  python3 -m py_compile "$tmp/x/server.py" "$tmp/x/sources.py" "$tmp/x/updates.py" "$tmp/x/shell.py" || { err "The download is damaged. Try again"; rm -rf "$tmp"; return 1; }
   ok "version $(cat "$tmp/x/VERSION")"
 
   step "Install"

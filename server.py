@@ -8,7 +8,7 @@ Shows your homelab as a desktop in the browser. Python standard library only, ru
 
 It reads from Proxmox, the backup server, the UPS and the NAS, and can't change anything there. A machine can only be
 updated or restarted from here when you have set it up for that yourself (updates.py). The web page can change
-MorphyOS' own settings, after a login. Connections (tokens and addresses) also ask for the password again, and a token or a
+MorphyOS' own settings, after a login, and open a terminal to a machine (shell.py), where the machine itself asks who you are. Connections (tokens and addresses) also ask for the password again, and a token or a
 community can be written, but never read back.
 """
 import argparse
@@ -34,6 +34,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import shell
 import sources as src
 from updates import Trouble, Updates
 
@@ -830,7 +831,7 @@ def tls_daily(_cfg):
 
 FILES = {"/wallpapers/aurora.jpg": "image/jpeg", "/wallpapers/dusk.jpg": "image/jpeg", "/wallpapers/moon.jpg": "image/jpeg",
          "/fonts/onest.woff2": "font/woff2", "/fonts/onest-ext.woff2": "font/woff2", "/fonts/jetbrains-mono.woff2": "font/woff2",
-         "/icon.png": "image/png", "/pictures/cpu.webp": "image/webp", "/pictures/ram.webp": "image/webp",
+         "/icon.png": "image/png", "/lib/xterm.js": "text/javascript", "/lib/addon-fit.js": "text/javascript", "/lib/xterm.css": "text/css", "/pictures/cpu.webp": "image/webp", "/pictures/ram.webp": "image/webp",
          "/pictures/bolt.webp": "image/webp", "/pictures/house.webp": "image/webp",
          "/pictures/house-dark.webp": "image/webp", "/pictures/server.webp": "image/webp", "/pictures/satellite.webp": "image/webp", "/pictures/safe.webp": "image/webp", "/wallpapers/drives/hdd.webp": "image/webp", "/wallpapers/drives/nvme.webp": "image/webp"}
 MANIFEST = json.dumps({"name": "MorphyOS", "short_name": "MorphyOS", "start_url": "/", "display": "standalone", "background_color": "#07101f",
@@ -848,8 +849,8 @@ def desktop():
         page = re.sub(r"<title>.*?</title>\n<meta name=\"claude:search\"[^>]*>", '<title>MorphyOS</title>\n<link rel="manifest" href="manifest.json">\n<link rel="icon" href="icon.png">\n'
                       '<link rel="apple-touch-icon" href="icon.png">\n<meta name="apple-mobile-web-app-title" content="MorphyOS">\n<meta name="theme-color" content="#07101f">', page, count=1)
         sha = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(s.encode()).digest()).decode() + "'" for s in re.findall(r"<script>(.*?)</script>", page, re.S))
-        _html.update(stamp=stamp, page=page.encode(), csp=f"default-src 'none'; script-src {sha}; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; "
-                     "connect-src 'self'; manifest-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'")
+        _html.update(stamp=stamp, page=page.encode(), csp=f"default-src 'none'; script-src 'self' {sha}; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; "
+                     "connect-src 'self' {WS}; manifest-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'")
     return _html["page"], _html["csp"]
 
 
@@ -904,6 +905,8 @@ class Web(Base):
         path = self.path.split("?")[0]
         if path in ("/", "/index.html"):
             page, csp = desktop()
+            host = self.headers.get("Host", "")
+            csp = csp.replace("{WS}", f"wss://{host}" if re.fullmatch(r"[A-Za-z0-9.\-]{1,253}(:\d{1,5})?", host) else "")
             return self.send(page, "text/html; charset=utf-8", csp=csp, keep="no-cache")
         if path == "/ping":
             return self.send(b"ok", "text/plain", extra=[("Cross-Origin-Resource-Policy", "cross-origin")])
@@ -920,6 +923,8 @@ class Web(Base):
             c = config()
             return self.json({"connections": connections(), "services": c.get("services") or [], "machines": c.get("machines") or {}, "name": c.get("name") or "",
                               "sure": sure(self.token()), "colors": {k: list(v) for k, v in COLOURS.items()}})
+        if path == "/api/shell":
+            return self.terminal()
         if path == "/api/job":               # what apt says, for the curious
             if not session_ok(self.token()):
                 return self.json({"error": "You need to log in"}, 401)
@@ -959,6 +964,22 @@ class Web(Base):
             print(f"{self.path}: {exc!r}", file=sys.stderr, flush=True)
             self.json({"error": "That did not work. Try again"}, 500)
 
+    def terminal(self):
+        """The browser and ssh are joined here. Asked for by this very page, by somebody logged in, with a fresh ticket."""
+        h, tok = self.headers, self.token()
+        key = h.get("Sec-WebSocket-Key") or ""
+        t = shell.take((re.search(r"[?&]t=([A-Za-z0-9_\-]{20,60})(&|$)", self.path) or [None, ""])[1], _sid(tok))
+        self.close_connection = True
+        if h.get("Origin") != f"https://{h.get('Host')}" or (h.get("Upgrade") or "").lower() != "websocket" or not re.fullmatch(r"[A-Za-z0-9+/=]{16,40}", key) or not session_ok(tok) or not t:
+            return self.json({"error": "Rejected"}, 403)
+        self.send_response(101)
+        for k, v in (("Upgrade", "websocket"), ("Connection", "Upgrade"), ("Sec-WebSocket-Accept", shell.accept(key))):
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.flush()
+        note("up", "", f"Terminal opened to {t['name']}", f"As {t['user']}")
+        shell.run(self.connection, STATE, t, lambda: session_ok(tok))
+
     def password(self, pw):
         """Checks a password and answers itself when it is wrong."""
         ip, stored = self.client_address[0], config().get("password_hash")
@@ -982,7 +1003,7 @@ class Web(Base):
                 make_sure(self.token())
                 self.json({"ok": True})
             return
-        if (part in ("connect", "disconnect", "plexline") or what in ("updates/line", "updates/find", "updates/add", "updates/forget")) and not sure(self.token()):
+        if (part in ("connect", "disconnect", "plexline") or part == "shell" or what in ("updates/line", "updates/find", "updates/add", "updates/forget")) and not sure(self.token()):
             return self.json({"error": "Confirm with your password", "sure": False}, 403)
         if part == "connect" and kind in CONNECT:
             if not _connecting.acquire(blocking=False):
@@ -999,6 +1020,8 @@ class Web(Base):
             return self.json({"ok": True})
         if what == "plexline":
             return self.json({"line": plex_line(address(a.get("address"), 22)[0])})
+        if part == "shell":
+            return self.json({"ok": True, **shell_change(kind, a, _sid(self.token()))})
         if part == "updates":
             return self.json({"ok": True, **(updates_change(kind, a) or {})})
         if what == "service":
@@ -1322,6 +1345,39 @@ def my_line(script, key, towards):
     return f'bash -c "$(curl -fsSL https://raw.githubusercontent.com/MorphyDK/morphyos/main/{script})" _ {me} \'{key}\''
 
 
+def shell_change(what, a, sid):
+    cfg = config()
+    try:
+        if what == "ticket":
+            g = next((g for g in R["guests"] if str(g["id"]) == str(a.get("id"))), None)
+            if not g:
+                raise No("Unknown machine")
+            ip = (R["ips"].get(str(g["id"])) or [None])[0] or (UP.ready().get(str(g["id"])) or {}).get("ip")
+            user = str(a.get("user") or "root")
+            if g["status"] != "running":
+                raise No("It is not running")
+            if not ip:
+                raise No("Proxmox does not know its address. For a VM: install the QEMU guest agent")
+            if not shell.USER.fullmatch(user):
+                raise No("That user name does not look right")
+            return {"ticket": shell.ticket(sid, {"id": g["id"], "name": face(cfg, g)["name"], "ip": ip, "user": user}), "ip": ip}
+        if what == "key":
+            shell.make_key(STATE, a.get("words"))
+        elif what == "drop":
+            shell.drop_key(STATE)
+        elif what == "forget" and re.fullmatch(r"\d{1,9}", str(a.get("id"))):      # a machine that was made again has a new fingerprint
+            f = os.path.join(STATE, "machines", f"{a['id']}.shell")
+            if os.path.exists(f):
+                os.unlink(f)
+        if what in ("key", "line"):
+            pub = shell.public(STATE)
+            near = next((ip[0] for ip in R["ips"].values() if ip), None) or address(cfg.get("pve_url") or "192.168.0.1", 8006)[0]
+            return {"line": my_line("shell.sh", pub, near) if pub else ""}
+    except ValueError as exc:
+        raise No(str(exc)) from None
+    return {}
+
+
 def updates_change(what, a):
     cfg, names = config(), {}
     for g in R["guests"]:
@@ -1330,7 +1386,8 @@ def updates_change(what, a):
         with open(UP.key() + ".pub", encoding="utf-8") as fh:
             pub = fh.read().strip()
         near = next((ip[0] for ip in R["ips"].values() if ip), None) or address(cfg.get("pve_url") or "192.168.0.1", 8006)[0]
-        return {"line": my_line("update.sh", pub, near)}
+        line, key = my_line("update.sh", pub, near), shell.public(STATE)
+        return {"line": line + " && " + my_line("shell.sh", key, near) if key else line, "both": bool(key)}
     if what == "find":
         new = UP.find([(g["id"], (R["ips"].get(i) or [None])[0]) for i, (g, _) in names.items() if g["status"] == "running" and R["ips"].get(i)])
         build(config())
