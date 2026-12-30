@@ -1,6 +1,6 @@
 """MorphyOS - updating machines. The only part that can change something on them, and only on the machines where you
-have run update.sh yourself. MorphyOS' key there can run one script that knows eight words: hello, check, count, run,
-reboot, selfupdate, remove and removeall. There is no way to send it anything else.
+have run update.sh yourself. MorphyOS' key there can run one script that knows nine words: hello, check, count, run,
+reboot, selfupdate, tidy, remove and removeall. There is no way to send it anything else.
 
 The heart of it comes from MorphyDK's Homelab Dashboard.
 """
@@ -11,7 +11,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-SCRIPT_V = 2
+SCRIPT_V = 3
 IPV4 = re.compile(r"\d{1,3}(\.\d{1,3}){3}")
 
 
@@ -180,7 +180,8 @@ class Updates:
                 if p and "@@BUSY" in p.stdout:      # it is being updated right now: ask again later
                     return g, self.waiting().get(g)
                 m = re.search(r"@@PENDING (\d+) (\d+)", p.stdout if p else "")
-                return g, {"n": int(m.group(1)), "s": int(m.group(2)), "reboot": "@@REBOOT" in p.stdout, "at": int(time.time())} if m else None
+                x = re.search(r"@@EXTRA (\d+)([^\n]*)", p.stdout if p else "")
+                return g, {"n": int(m.group(1)), "s": int(m.group(2)), "reboot": "@@REBOOT" in p.stdout, "x": x.group(2).split() if x else [], "xn": int(x.group(1)) if x else 0, "at": int(time.time())} if m else None
             with ThreadPoolExecutor(max_workers=6) as pool:
                 found = dict(pool.map(one, todo.items()))
             with self.lock:
@@ -291,6 +292,34 @@ class Updates:
             if g["state"] == "failed":
                 self.note("pr", "bad", f"{g['name']} was not updated", g["why"])
 
+    # ---- old kernels and libraries that nothing needs any more
+    def tidy(self, gid, name, seen):
+        """Only what you have seen on the list and said yes to: the list is read again first."""
+        gid = str(int(gid))
+        e = self.ready().get(gid)
+        if not e:
+            raise Trouble("This machine is not set up for it yet")
+        if self.job["running"]:
+            raise Trouble("An update is running. Wait until it is done")
+        self.check(only={gid}, quick=True)
+        now = self.waiting().get(gid) or {}
+        if now.get("reboot"):
+            raise Trouble(f"Restart {name} first. Then the old kernel is no longer in use")
+        if not now.get("xn"):
+            raise Trouble("There is nothing left to clean up")
+        if sorted(now["x"]) != sorted(str(x) for x in seen):
+            self.changed()
+            raise Trouble("The list has changed. Look at it again first")
+        p = self.say(gid, e["ip"], "tidy", 900)
+        if p and "@@BUSY" in p.stdout:
+            raise Trouble(f"{name} is busy. Try again in a moment")
+        if not p or "@@TIDY" not in p.stdout:
+            last = [x for x in ((p.stdout + p.stderr).splitlines() if p else []) if x.strip()]
+            raise Trouble(f"It did not work: {last[-1][:200]}" if last else f"{name} did not answer")
+        n = now["xn"]
+        self.note("up", "", f"{name} was cleaned up", f"{n} old package{'s' if n != 1 else ''} removed")
+        self.check(only={gid}, quick=True)
+
     # ---- restarting
     def reboot(self, gid, name):
         gid = str(int(gid))
@@ -320,7 +349,8 @@ class Updates:
         if gid not in self.ready():
             return {"ready": False, "off": (self.config().get("updates_off") or {}).get(gid) or ""}
         w = self.waiting().get(gid)
-        return {"ready": True, "ups": w["n"] if w else None, "sec": w["s"] if w else 0, "again": bool(w and w["reboot"]), "lost": bool(w and w.get("lost"))}
+        return {"ready": True, "ups": w["n"] if w else None, "sec": w["s"] if w else 0, "again": bool(w and w["reboot"]), "lost": bool(w and w.get("lost")),
+                "old": (w or {}).get("x") or [], "oldn": (w or {}).get("xn") or 0}
 
     def job_view(self):
         j = self.job

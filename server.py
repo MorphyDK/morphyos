@@ -35,6 +35,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import backup
 import shell
 import sources as src
 from updates import Trouble, Updates
@@ -76,8 +77,13 @@ def read_json(name, default):
         return default
 
 
+_still = {"on": False}                       # a backup was just restored: nothing from before may be written on top of it
+
+
 def write_json(name, data):
     """A new file that replaces the old one in one step: a power cut can't leave half a file."""
+    if _still["on"]:
+        return
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=STATE)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -1054,7 +1060,7 @@ class Web(Base):
                 return self.json({"error": "You need to log in"}, 401)
             c = config()
             return self.json({"connections": connections(), "services": c.get("services") or [], "machines": c.get("machines") or {}, "name": c.get("name") or "",
-                              "sure": sure(self.token()), "colors": {k: list(v) for k, v in COLOURS.items()}})
+                              "sure": sure(self.token()), "undo": undo_at(), "colors": {k: list(v) for k, v in COLOURS.items()}})
         if path == "/api/shell":
             return self.terminal()
         if path == "/api/job":               # what apt says, for the curious
@@ -1087,6 +1093,8 @@ class Web(Base):
                 return self.json({"error": "The picture could not be saved. Is the disk full?"}, 500)
             build(config())
             return self.json({"ok": True, "look": look_view(config())})
+        if self.path in ("/api/restore/look", "/api/restore/go"):
+            return self.restore(size)
         if self.headers.get("X-Requested-With") != "morphyos" or not re.fullmatch(r"\d{1,4}", size):
             return self.json({"error": "Rejected"}, 403)
         flags = "Path=/; HttpOnly; Secure; SameSite=Strict"
@@ -1105,12 +1113,46 @@ class Web(Base):
         if not session_ok(self.token()):
             return self.json({"error": "You need to log in"}, 401)
         try:
+            if self.path == "/api/backup":
+                return self.save_backup(body)
             self.change(self.path.removeprefix("/api/"), body, flags)
         except (No, Trouble) as exc:
             self.json({"error": str(exc), **getattr(exc, "more", {})}, 400)
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
             print(f"{self.path}: {exc!r}", file=sys.stderr, flush=True)
             self.json({"error": "That did not work. Try again"}, 500)
+
+    def save_backup(self, a):
+        if not sure(self.token()):
+            return self.json({"error": "Confirm with your password", "sure": False}, 403)
+        try:
+            with _file_lock:
+                data = backup.collect(STATE, version(), my_names()[0])
+            blob = backup.lock(data, a.get("password"))
+        except ValueError as exc:
+            raise No(str(exc)) from None
+        self.send(blob, "application/octet-stream")
+
+    def restore(self, size):
+        """The file comes back: first only to look at it, and then for real."""
+        if self.headers.get("X-Requested-With") != "morphyos" or not re.fullmatch(r"\d{1,8}", size) or not session_ok(self.token()):
+            return self.json({"error": "Rejected"}, 403)
+        if not sure(self.token()):
+            return self.json({"error": "Confirm with your password", "sure": False}, 403)
+        if int(size) > backup.MOST * 4 // 3 + 4096:
+            return self.json({"error": "The file is too big to be a backup from MorphyOS"}, 413)
+        try:
+            a = json.loads(self.rfile.read(int(size)))
+            data = backup.unlock(base64.b64decode(a["file"], validate=True), a.get("password"))
+            if self.path == "/api/restore/look":
+                return self.json({"ok": True, **backup.info(data, version(), my_names()[0], STATE)})
+            do_restore(data, "MorphyOS was restored from a backup", True)
+        except (No, ValueError, KeyError, TypeError) as exc:
+            return self.json({"error": str(exc) if isinstance(exc, (No, ValueError)) and not isinstance(exc, json.JSONDecodeError) else "That is not a backup from MorphyOS"}, 400)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"restore: {exc!r}", file=sys.stderr, flush=True)
+            return self.json({"error": "That did not work. Nothing was changed"}, 500)
+        self.json({"ok": True})
 
     def terminal(self):
         """The browser and ssh are joined here. Asked for by this very page, by somebody logged in, with a fresh ticket."""
@@ -1163,7 +1205,7 @@ class Web(Base):
                 make_sure(self.token())
                 self.json({"ok": True})
             return
-        if (part in ("connect", "disconnect", "plexline") or part == "shell" or what in ("updates/line", "updates/find", "updates/add", "updates/forget", "updates/clean")) and not sure(self.token()):
+        if (part in ("connect", "disconnect", "plexline") or part == "shell" or what in ("restore/undo", "updates/line", "updates/find", "updates/add", "updates/forget", "updates/clean")) and not sure(self.token()):
             return self.json({"error": "Confirm with your password", "sure": False}, 403)
         if part == "connect" and kind in CONNECT:
             if not _connecting.acquire(blocking=False):
@@ -1193,6 +1235,13 @@ class Web(Base):
             save_machine(a)
         elif what == "look":
             save_look(a)
+        elif what == "restore/undo":
+            try:
+                do_restore(read_json(backup.UNDO, {}), "The restore was undone", False)
+                os.unlink(at(backup.UNDO))
+            except ValueError as exc:
+                raise No(str(exc)) from None
+            return self.json({"ok": True})
         elif what == "wallpaper/delete":
             drop_wall()
         elif what == "logos":
@@ -1539,6 +1588,30 @@ def save_service(a):
     change_config(go)
 
 
+def restart_self():
+    """Starts the program again in the same process, so nothing from before lives on in memory."""
+    def go():
+        time.sleep(1.2)                      # the answer must reach the browser first
+        os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
+    threading.Thread(target=go, daemon=True).start()
+
+
+def undo_at():
+    try:
+        return int(os.path.getmtime(at(backup.UNDO)))
+    except OSError:
+        return 0
+
+
+def do_restore(data, line, undo):
+    if UP.job["running"]:
+        raise No("An update is running. Try again when it is done")
+    with _file_lock, _lock:
+        backup.restore(data, STATE, version(), my_names()[0], line, undo)
+        _still["on"] = True
+    restart_self()
+
+
 def save_layout(a):
     """Where you have put your icons and boxes. Icons: column and row. Boxes: pixels. Below zero counts from the other side."""
     out = {}
@@ -1724,12 +1797,14 @@ def updates_change(what, a):
         if UP.job["running"] or UP.busy.locked():
             raise No("It is already looking")
         threading.Thread(target=UP.check, kwargs={"on": running_ids()}, daemon=True).start()
-    elif what in ("add", "forget", "clean", "reboot"):
+    elif what in ("add", "forget", "clean", "reboot", "tidy"):
         i = str(a.get("id") or "")
         if i not in names and not (what == "forget" and i in UP.ready()):
             raise No("Unknown machine")
         if what == "forget":
             UP.forget(i)
+        elif what == "tidy":
+            UP.tidy(i, names[i][1], a.get("seen") if isinstance(a.get("seen"), list) else [])
         elif what == "clean":
             UP.clean(i, names[i][1], a.get("all") is True)
         elif what == "reboot":

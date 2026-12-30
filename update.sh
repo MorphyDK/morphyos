@@ -3,10 +3,11 @@
 # MorphyOS shows you the exact line to paste, under Updates in its menu. The line is the same for every machine.
 #
 # What it does here:
-#   * puts one script in /usr/local/sbin/morphyos-update. It knows eight words and nothing else:
+#   * puts one script in /usr/local/sbin/morphyos-update. It knows nine words and nothing else:
 #     hello, check and count (how many updates are waiting), run (apt upgrade: never removes a package, respects
 #     apt-mark hold, and leaves Plex alone while somebody watches), reboot, and selfupdate (a newer version of this
-#     script, always from github.com/MorphyDK/morphyos), and remove and removeall (cleans up after MorphyOS: deletes
+#     script, always from github.com/MorphyDK/morphyos), tidy (apt autoremove: old kernels and libraries that nothing
+#     needs any more, never without your yes), and remove and removeall (cleans up after MorphyOS: deletes
 #     this script and its key, and with removeall also your terminal key. Other keys are never touched)
 #   * adds one key to /root/.ssh/authorized_keys. It can only run that script, and only from MorphyOS' address
 # Remove it again:  bash update.sh --remove
@@ -79,6 +80,12 @@ plex_sessions() {
   [ -z "$n" ] || PX_N="$n"
 }
 
+extra() {
+  # Only a simulation: what could go because nothing needs it any more (old kernels, unused libraries).
+  # apt never lists the kernel that is running, or the newest one.
+  apt-get -s autoremove 2>/dev/null | awk '/^Remv /{n++; if (n <= 60) l = l " " $2} END {printf "@@EXTRA %d%s\n", n+0, l}'
+}
+
 reboot_needed() {
   # Ubuntu leaves this file after an update that needs a reboot
   [ -f /var/run/reboot-required ] && return 0
@@ -92,7 +99,7 @@ reboot_needed() {
 
 case "${SSH_ORIGINAL_COMMAND:-}" in
   hello)
-    echo "morphyos-update 2" ;;
+    echo "morphyos-update 3" ;;
   check)
     # Read-only: refreshes the package lists and COUNTS waiting updates. Installs nothing.
     exec 9>/run/homelab-dashboard-update.lock
@@ -100,6 +107,7 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
     export DEBIAN_FRONTEND=noninteractive LC_ALL=C
     apt-get update -qq -o DPkg::Lock::Timeout=60 >/dev/null 2>&1 || true
     apt-get -s upgrade --with-new-pkgs 2>/dev/null | awk '/^Inst /{n++; if (tolower($0) ~ /security/) s++} END {printf "@@PENDING %d %d\n", n+0, s+0}'
+    extra
     reboot_needed && echo "@@REBOOT"
     echo "@@UPTIME $(cut -d. -f1 /proc/uptime 2>/dev/null)"
     exit 0 ;;
@@ -110,6 +118,7 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
     flock -n 9 || { echo "@@BUSY"; exit 75; }
     export LC_ALL=C
     apt-get -s upgrade --with-new-pkgs 2>/dev/null | awk '/^Inst /{n++; if (tolower($0) ~ /security/) s++} END {printf "@@PENDING %d %d\n", n+0, s+0}'
+    extra
     reboot_needed && echo "@@REBOOT"
     echo "@@UPTIME $(cut -d. -f1 /proc/uptime 2>/dev/null)"
     exit 0 ;;
@@ -151,6 +160,14 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
     if command -v curl >/dev/null 2>&1; then curl -fsSL -m 60 "$url" -o "$tmp"; else wget -q -T 60 -O "$tmp" "$url"; fi || { rm -f "$tmp"; echo "Download failed"; exit 4; }
     head -n 1 "$tmp" | grep -q bash && grep -q "morphyos-update" "$tmp" && bash -n "$tmp" || { rm -f "$tmp"; echo "Unexpected file"; exit 5; }
     bash "$tmp" --refresh; rc=$?; rm -f "$tmp"; exit $rc ;;
+  tidy)
+    # Only when you press Clean up. No --purge, so settings stay. Nothing is restarted.
+    exec 9>/run/homelab-dashboard-update.lock
+    flock -n 9 || { echo "@@BUSY"; exit 75; }
+    export DEBIAN_FRONTEND=noninteractive LC_ALL=C
+    apt-get -y -q -o DPkg::Lock::Timeout=180 autoremove; rc=$?
+    [ $rc -ne 0 ] || echo "@@TIDY"
+    exit $rc ;;
   remove|removeall)
     # Cleans up after MorphyOS. Only lines that end in MorphyOS' own names are taken out, everything else stays.
     exec 9>/run/homelab-dashboard-update.lock

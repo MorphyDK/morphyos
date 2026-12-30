@@ -81,6 +81,8 @@ Press **Update** on a machine, or **Update all**. A window shows how far it is, 
 
 ![An update that is complete](docs/update.jpg)
 
+After a kernel update MorphyOS recommends a restart. Nothing restarts by itself. After that, old kernels and leftover libraries can go: **Clean up** shows you the list first. Your own programs and settings stay.
+
 ## Install
 
 MorphyOS needs its own small container on Proxmox. Nothing is installed on the Proxmox host itself.
@@ -116,6 +118,18 @@ Everything else is in the **MorphyOS menu** in the top left corner:
 
 Locked out? Type `morphyos` in the container. The same choices are there too.
 
+## Backup of MorphyOS
+
+In the MorphyOS menu, **Backup of MorphyOS** saves everything you have set up in one file: connections, icons, logos, looks, history, your picture and the keys for your machines. Download it, and keep it on your computer or your NAS.
+
+- The file is locked with a password you choose. **Nobody can open it without, so remember it**
+- To restore, choose the file and type its password. You see what is in it before anything is changed
+- Your MorphyOS password is not in the file, and stays the one you use today
+- You can undo a restore
+- On a new container, give MorphyOS the same address as before. Your machines only listen to that address
+
+Your machines themselves are not in the file. Proxmox takes care of those.
+
 ## What it puts on your machines
 
 Nothing, until you paste a line on a machine yourself. MorphyOS gives you the line under **Updates for your machines**. This is everything that line adds:
@@ -135,6 +149,7 @@ If the machine has no SSH server, `openssh-server` is installed too. Other keys 
 - Install updates (`run`). It never removes a package, it leaves packages on hold alone, and Plex waits while somebody watches
 - Restart the machine (`reboot`)
 - Fetch a newer version of itself from this repository (`selfupdate`)
+- Remove old kernels and libraries that nothing needs any more (`tidy`, the same as `apt autoremove`). Only after you have seen the list and said yes
 - Clean up after MorphyOS (`remove` and `removeall`)
 
 MorphyOS looks for updates by itself, and keeps the script up to date. It only installs updates or restarts a machine when you ask for it.
@@ -221,7 +236,7 @@ You never need the words for the update and restart buttons, or to paste the lin
 - **The terminal** runs the ordinary `ssh`. The machine itself asks who you are, and MorphyOS never saves or logs what you type. It only opens to machines that Proxmox knows, never to the Proxmox host, and every login is in the history. The optional terminal key is locked with your own words, which are asked for every time (`shell.sh`)
 - Real logos are fetched from GitHub by MorphyOS, never by your browser. GitHub can then see which logos your address asks for, but nothing else. Turn them off in Settings if you don't want that
 - Tokens and SNMP communities can be written, but never read back
-- For updates, a machine gets one script that knows eight words: hello, check, count, run, reboot, selfupdate, remove and removeall (`update.sh`). The key can run that script and nothing else, only from the address of MorphyOS. The Proxmox host is refused
+- For updates, a machine gets one script that knows nine words: hello, check, count, run, reboot, selfupdate, tidy, remove and removeall (`update.sh`). The key can run that script and nothing else, only from the address of MorphyOS. The Proxmox host is refused
 - An update of MorphyOS itself always comes from this repository, and is done by a separate part of the system
 - It runs as its own user without root rights, and uses nothing but Python's standard library, openssl and ssh. The terminal window is [xterm.js](https://github.com/xtermjs/xterm.js), see `lib/LICENSE.txt`
 
