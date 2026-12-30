@@ -268,6 +268,7 @@ You never need the words for the update and restart buttons, or to paste the lin
 | `machines/` | The three small scripts for your other machines: updates, terminal key and Plex |
 | `docs/` | The pictures in this README |
 | `tools/` | What the wallpapers and the 3D pictures were made with. It is never installed |
+| `LICENSE` | What others may do with it (MIT) |
 | `setup.sh` | Installs and updates MorphyOS |
 | `VERSION` | The version number that MorphyOS looks at to see if there is a new one |
 
@@ -287,6 +288,12 @@ The three wallpapers are not photos. They are computed from scratch by `tools/wa
 ## Made by
 
 MorphyDK, together with Claude.
+
+## License
+
+[MIT](LICENSE): use it, change it and share it, as long as the name stays. It comes without any warranty.
+
+Parts made by others keep their own license: xterm.js (MIT) and noVNC (MPL 2.0) in `app/web/lib/`, and the fonts Onest and JetBrains Mono in `app/web/fonts/`.
 
 ---
 
