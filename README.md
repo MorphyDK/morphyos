@@ -87,6 +87,7 @@ If the machine has no SSH server, `openssh-server` is installed too. Other keys 
 - Install updates (`run`). It never removes a package, it leaves packages on hold alone, and Plex waits while somebody watches
 - Restart the machine (`reboot`)
 - Fetch a newer version of itself from this repository (`selfupdate`)
+- Clean up after MorphyOS (`remove` and `removeall`)
 
 MorphyOS looks for updates by itself, and keeps the script up to date. It only installs updates or restarts a machine when you ask for it.
 
@@ -115,9 +116,14 @@ You need a **new line on all machines** if you install MorphyOS from scratch or 
 
 ### Remove it again
 
-**Stop updating** in MorphyOS makes it leave a machine alone. The script and the keys stay on the machine, so you can start again with one click. To take them away too, use the lines below.
+Open **Updates for your machines**, then **Set up more machines**, and press **Stop updating** on the machine. MorphyOS cleans up on it by itself:
 
-Run these as root on the machine. The first one stops updates, the second one stops the terminal key, and the third one is only for Plex:
+- **Stop, keep ssh:** deletes the script and the key for updates. You can still log in with the Terminal
+- **Stop, and remove ssh too:** deletes your terminal key on the machine as well
+
+Your other keys, your programs and your data are never touched. If MorphyOS had to install `openssh-server`, it stays, because you may use it yourself. Change your mind? Paste the line on the machine again.
+
+**By hand**, for example if MorphyOS is gone: run these as root on the machine. The first one stops updates, the second one stops the terminal key, and the third one is only for Plex:
 
 ```bash
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/MorphyDK/morphyos/main/update.sh)" _ --remove
@@ -165,7 +171,7 @@ You never need the words for the update and restart buttons, or to paste the lin
 - The web page can change the settings of MorphyOS itself. Connections, setting up updates and opening a terminal also ask for your password again
 - **The terminal** runs the ordinary `ssh`. The machine itself asks who you are, and MorphyOS never saves or logs what you type. It only opens to machines that Proxmox knows, never to the Proxmox host, and every login is in the history. The optional terminal key is locked with your own words, which are asked for every time (`shell.sh`)
 - Tokens and SNMP communities can be written, but never read back
-- For updates, a machine gets one script that knows six words: hello, check, count, run, reboot and selfupdate (`update.sh`). The key can run that script and nothing else, only from the address of MorphyOS. The Proxmox host is refused
+- For updates, a machine gets one script that knows eight words: hello, check, count, run, reboot, selfupdate, remove and removeall (`update.sh`). The key can run that script and nothing else, only from the address of MorphyOS. The Proxmox host is refused
 - An update of MorphyOS itself always comes from this repository, and is done by a separate part of the system
 - It runs as its own user without root rights, and uses nothing but Python's standard library, openssl and ssh. The terminal window is [xterm.js](https://github.com/xtermjs/xterm.js), see `lib/LICENSE.txt`
 

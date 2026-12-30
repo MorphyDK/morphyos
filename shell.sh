@@ -11,7 +11,7 @@ MARK="morphyos-terminal"
 ok(){ echo -e "   \033[1;32m✓\033[0m $*"; }
 die(){ echo -e "   \033[1;31m✗\033[0m $*"; exit 1; }
 [[ $EUID -eq 0 ]] || die "Run as root"
-drop(){ [[ -f "$AK" ]] || return 0; local t; t="$(mktemp)"; grep -v -- "$MARK" "$AK" > "$t"; cat "$t" > "$AK"; rm -f "$t"; }
+drop(){ [[ -f "$AK" ]] || return 0; local t; t="$(mktemp)"; grep -vE "ssh-ed25519 [A-Za-z0-9+/=]+ $MARK\$" "$AK" > "$t"; cat "$t" > "$AK"; rm -f "$t"; }
 if [[ "${1:-}" == "--remove" ]]; then drop; ok "Removed. The terminal key no longer works on $(hostname)"; exit 0; fi
 FROM="${1:-}"; KEY="${2:-}"
 [[ "$FROM" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "The line is not complete. Copy it again from MorphyOS"

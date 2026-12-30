@@ -1,6 +1,6 @@
 """MorphyOS - updating machines. The only part that can change something on them, and only on the machines where you
-have run update.sh yourself. MorphyOS' key there can run one script that knows six words: hello, check, count, run,
-reboot and selfupdate. There is no way to send it anything else.
+have run update.sh yourself. MorphyOS' key there can run one script that knows eight words: hello, check, count, run,
+reboot, selfupdate, remove and removeall. There is no way to send it anything else.
 
 The heart of it comes from MorphyDK's Homelab Dashboard.
 """
@@ -11,7 +11,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-SCRIPT_V = 1
+SCRIPT_V = 2
 IPV4 = re.compile(r"\d{1,3}(\.\d{1,3}){3}")
 
 
@@ -132,6 +132,27 @@ class Updates:
         for f in [os.path.join(self.folder, "machines", gid)]:
             if os.path.exists(f):
                 os.unlink(f)
+
+    def clean(self, gid, name, everything=False):
+        """Takes MorphyOS' script and key away from the machine, and then forgets it. everything: the terminal key too."""
+        gid = str(int(gid))
+        e = self.ready().get(gid)
+        if not e:
+            raise Trouble("This machine is not set up for updates")
+        if self.job["running"] and self.job["g"].get(gid, {}).get("state") in ("running", "waiting"):
+            raise Trouble("It is being updated. Wait until it is done")
+        word = "removeall" if everything else "remove"
+        p = self.say(gid, e["ip"], word, 25)
+        if p and p.returncode == 2:          # an older script there does not know the word yet
+            self.say(gid, e["ip"], "selfupdate", 90)
+            p = self.say(gid, e["ip"], word, 25)
+        if p and "@@BUSY" in p.stdout:
+            raise Trouble(f"{name} is being updated right now. Try again in a moment")
+        if not p or "@@REMOVED" not in p.stdout:
+            raise Trouble(f"{name} did not answer, so nothing was cleaned up there")
+        self.forget(gid)
+        self.change(lambda c: (c.get("updates_off") or {}).pop(gid, None))      # clean: the line starts it again
+        self.note("up", "", f"MorphyOS cleaned up on {name}", "Updates from here are stopped" + (", and the terminal key is gone" if everything else ""))
 
     # ---- what is waiting
     def waiting(self):

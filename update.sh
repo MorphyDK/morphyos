@@ -3,10 +3,11 @@
 # MorphyOS shows you the exact line to paste, under Updates in its menu. The line is the same for every machine.
 #
 # What it does here:
-#   * puts one script in /usr/local/sbin/morphyos-update. It knows six words and nothing else:
+#   * puts one script in /usr/local/sbin/morphyos-update. It knows eight words and nothing else:
 #     hello, check and count (how many updates are waiting), run (apt upgrade: never removes a package, respects
 #     apt-mark hold, and leaves Plex alone while somebody watches), reboot, and selfupdate (a newer version of this
-#     script, always from github.com/MorphyDK/morphyos)
+#     script, always from github.com/MorphyDK/morphyos), and remove and removeall (cleans up after MorphyOS: deletes
+#     this script and its key, and with removeall also your terminal key. Other keys are never touched)
 #   * adds one key to /root/.ssh/authorized_keys. It can only run that script, and only from MorphyOS' address
 # Remove it again:  bash update.sh --remove
 set -uo pipefail
@@ -17,7 +18,7 @@ ok(){ echo -e "   \033[1;32m✓\033[0m $*"; }
 die(){ echo -e "   \033[1;31m✗\033[0m $*"; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "Run as root"
-drop(){ [[ -f "$AK" ]] || return 0; local t; t="$(mktemp)"; grep -v -- "$MARK" "$AK" > "$t"; cat "$t" > "$AK"; rm -f "$t"; }
+drop(){ [[ -f "$AK" ]] || return 0; local t; t="$(mktemp)"; grep -vE "ssh-ed25519 [A-Za-z0-9+/=]+ $MARK\$" "$AK" > "$t"; cat "$t" > "$AK"; rm -f "$t"; }
 
 if [[ "${1:-}" == "--remove" ]]; then
   drop; rm -f "$SCRIPT"; ok "Removed. MorphyOS can no longer update $(hostname)"; exit 0
@@ -91,7 +92,7 @@ reboot_needed() {
 
 case "${SSH_ORIGINAL_COMMAND:-}" in
   hello)
-    echo "morphyos-update 1" ;;
+    echo "morphyos-update 2" ;;
   check)
     # Read-only: refreshes the package lists and COUNTS waiting updates. Installs nothing.
     exec 9>/run/homelab-dashboard-update.lock
@@ -150,6 +151,20 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
     if command -v curl >/dev/null 2>&1; then curl -fsSL -m 60 "$url" -o "$tmp"; else wget -q -T 60 -O "$tmp" "$url"; fi || { rm -f "$tmp"; echo "Download failed"; exit 4; }
     head -n 1 "$tmp" | grep -q bash && grep -q "morphyos-update" "$tmp" && bash -n "$tmp" || { rm -f "$tmp"; echo "Unexpected file"; exit 5; }
     bash "$tmp" --refresh; rc=$?; rm -f "$tmp"; exit $rc ;;
+  remove|removeall)
+    # Cleans up after MorphyOS. Only lines that end in MorphyOS' own names are taken out, everything else stays.
+    exec 9>/run/homelab-dashboard-update.lock
+    flock -n 9 || { echo "@@BUSY"; exit 75; }
+    ak=/root/.ssh/authorized_keys; what='morphyos-update'
+    [ "$SSH_ORIGINAL_COMMAND" = remove ] || what='morphyos-(update|terminal)'
+    if [ -f "$ak" ]; then
+      ak="$(readlink -f "$ak")"; new="$(mktemp "$ak.XXXXXX")" || { echo "Could not write"; exit 6; }
+      grep -vE "ssh-ed25519 [A-Za-z0-9+/=]+ $what\$" "$ak" > "$new"
+      # grep says 1 when nothing is left, which is fine. Anything above that is a real error: change nothing
+      [ $? -le 1 ] && chmod 600 "$new" && mv -f "$new" "$ak" || { rm -f "$new"; echo "Could not write"; exit 6; }
+    fi
+    rm -f /usr/local/sbin/morphyos-update
+    echo "@@REMOVED"; exit 0 ;;
   *)
     echo "Refused" >&2; exit 2 ;;
 esac

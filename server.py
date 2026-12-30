@@ -1006,7 +1006,7 @@ class Web(Base):
                 make_sure(self.token())
                 self.json({"ok": True})
             return
-        if (part in ("connect", "disconnect", "plexline") or part == "shell" or what in ("updates/line", "updates/find", "updates/add", "updates/forget")) and not sure(self.token()):
+        if (part in ("connect", "disconnect", "plexline") or part == "shell" or what in ("updates/line", "updates/find", "updates/add", "updates/forget", "updates/clean")) and not sure(self.token()):
             return self.json({"error": "Confirm with your password", "sure": False}, 403)
         if part == "connect" and kind in CONNECT:
             if not _connecting.acquire(blocking=False):
@@ -1416,12 +1416,14 @@ def updates_change(what, a):
         if UP.job["running"] or UP.busy.locked():
             raise No("It is already looking")
         threading.Thread(target=UP.check, kwargs={"on": running_ids()}, daemon=True).start()
-    elif what in ("add", "forget", "reboot"):
+    elif what in ("add", "forget", "clean", "reboot"):
         i = str(a.get("id") or "")
         if i not in names and not (what == "forget" and i in UP.ready()):
             raise No("Unknown machine")
         if what == "forget":
             UP.forget(i)
+        elif what == "clean":
+            UP.clean(i, names[i][1], a.get("all") is True)
         elif what == "reboot":
             UP.reboot(i, names[i][1])
         else:
