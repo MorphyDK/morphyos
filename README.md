@@ -68,6 +68,61 @@ Everything else is in the **MorphyOS menu** in the top left corner:
 
 Locked out? Type `morphyos` in the container. The same choices are there too.
 
+## What it puts on your machines
+
+Nothing, until you paste a line on a machine yourself. MorphyOS gives you the line under **Updates for your machines**. This is everything that line adds:
+
+| Where | What it is |
+|---|---|
+| `/usr/local/sbin/morphyos-update` | A small script that can update and restart this machine |
+| `/root/.ssh/authorized_keys`, the line ending in `morphyos-update` | A key that can only run that script |
+| `/root/.ssh/authorized_keys`, the line ending in `morphyos-terminal` | Your terminal key, for `ssh` from the Terminal. Only added if you made one |
+
+If the machine has no SSH server, `openssh-server` is installed too. Other keys in the file stay as they are. Both keys only work from the address of MorphyOS. The machine gets the lock, and the key itself stays in MorphyOS.
+
+**The script can only do this:**
+
+- Say that it is there (`hello`)
+- Look for updates and count them (`check` and `count`)
+- Install updates (`run`). It never removes a package, it leaves packages on hold alone, and Plex waits while somebody watches
+- Restart the machine (`reboot`)
+- Fetch a newer version of itself from this repository (`selfupdate`)
+
+MorphyOS looks for updates by itself, and keeps the script up to date. It only installs updates or restarts a machine when you ask for it.
+
+**The terminal key can do more.** It logs you in as root, with full control of the machine, just like any other SSH login. That is why it is locked with your own words, and MorphyOS asks for them every time.
+
+If you connect **Plex**, that machine also gets `/usr/local/sbin/morphyos-plex`, which only tells what is playing, and a key ending in `morphyos-plex` that can only run that script.
+
+**See it for yourself.** These only show what is there:
+
+```bash
+ls -l /usr/local/sbin/morphyos-*
+cat /root/.ssh/authorized_keys
+```
+
+### A new machine later
+
+The line belongs to your MorphyOS, not to one machine. Use the same one for every new Debian or Ubuntu machine, also next year:
+
+1. Create the machine in Proxmox. It shows up in MorphyOS by itself
+2. Open the **MorphyOS menu**, then **Updates for your machines**, then **Set up more machines**, and copy the line
+3. Paste it as root in the Console of the new machine. MorphyOS finds the machine by itself
+
+Does it say `curl: command not found`? Run `apt update && apt install -y curl` first, and paste the line again.
+
+You need a **new line on all machines** if you install MorphyOS from scratch or give it another address. If you make a new terminal key, paste the new line where you want to log in.
+
+### Remove it again
+
+Run these as root on the machine. The first one stops updates, the second one stops the terminal key, and the third one is only for Plex:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/MorphyDK/morphyos/main/update.sh)" _ --remove
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/MorphyDK/morphyos/main/shell.sh)" _ --remove
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/MorphyDK/morphyos/main/plex.sh)" _ --remove
+```
+
 ## Safety
 
 - It refuses a Proxmox or backup token that can do more than read
