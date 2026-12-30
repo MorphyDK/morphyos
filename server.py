@@ -973,7 +973,7 @@ def desktop():
         page = re.sub(r"<title>.*?</title>\n<meta name=\"claude:search\"[^>]*>", '<title>MorphyOS</title>\n<link rel="manifest" href="manifest.json">\n<link rel="icon" href="icon.png">\n'
                       '<link rel="apple-touch-icon" href="icon.png">\n<meta name="apple-mobile-web-app-title" content="MorphyOS">\n<meta name="theme-color" content="#07101f">', page, count=1)
         sha = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(s.encode()).digest()).decode() + "'" for s in re.findall(r"<script>(.*?)</script>", page, re.S))
-        _html.update(stamp=stamp, page=page.encode(), csp=f"default-src 'none'; script-src 'self' {sha}; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; "
+        _html.update(stamp=stamp, page=page.encode(), csp=f"default-src 'none'; script-src 'self' {sha}; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; font-src 'self'; "
                      "connect-src 'self' {WS}; manifest-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'")
     return _html["page"], _html["csp"]
 
