@@ -109,7 +109,9 @@ do_install(){
   id morphyos >/dev/null 2>&1 || useradd --system --home-dir "$STATE" --no-create-home --shell /usr/sbin/nologin morphyos
   install -d -m 0700 -o morphyos -g morphyos "$STATE"
   new="$APP.new"; rm -rf "$new"; install -d -m 0755 "$new"
-  for f in server.py sources.py index.html welcome.html setup.sh VERSION icon.png wallpapers fonts; do cp -r "$tmp/x/$f" "$new/"; done
+  for f in "$tmp/x"/*; do                  # everything except the parts that are only for GitHub
+    case "${f##*/}" in docs|tools|README.md|__pycache__) ;; *) cp -r "$f" "$new/" ;; esac
+  done
   rm -rf "$tmp"; chown -R root:root "$new"; chmod -R u=rwX,go=rX "$new"; chmod 0755 "$new/setup.sh"
   rm -rf "$APP.old"; [[ -d "$APP" ]] && mv "$APP" "$APP.old"
   mv "$new" "$APP"
@@ -199,12 +201,13 @@ do_nas(){
   need || return 1
   step "Connect a NAS (SNMP)"
   say "${D}On a Synology: Control Panel → Terminal & SNMP → SNMP → Enable SNMPv1, SNMPv2c service${N}"
-  local a n c w out
+  local a n c w p out
   a="$(ask "Address of the NAS")"; [[ -n "$a" ]] || return 0
   n="$(ask "What do you call it" "NAS")"
   c="$(ask "SNMP community" "public")"
   if yesno "Is it always on? (then you are told if it stops answering)"; then w=yes; else w=no; fi
-  if out="$(printf '%s\n%s\n%s\n%s\n' "$a" "$n" "$c" "$w" | mos --nas 2>&1)"; then ok "$out"; restart; else err "$out"; say "Nothing was saved."; fi
+  p="$(ask "Port of its secure web page (Enter = find it)")"
+  if out="$(printf '%s\n%s\n%s\n%s\n%s\n' "$a" "$n" "$c" "$w" "$p" | mos --nas 2>&1)"; then ok "$out"; restart; else err "$out"; say "Nothing was saved."; fi
 }
 
 # ------------------------------------------------------------------ 6) password, 7) status, 8) disconnect

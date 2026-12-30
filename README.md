@@ -31,6 +31,12 @@ A machine with **Start at boot** turned off in Proxmox counts as switched off on
 
 ![The lock screen](docs/lock.jpg)
 
+## Storage
+
+Every NAS is an icon on the desktop. Open it to see its drives, and click a drive for its health, model and temperature.
+
+![The drives in a NAS](docs/storage.jpg)
+
 ## Install
 
 MorphyOS needs its own small container on Proxmox. Nothing is installed on the Proxmox host itself.
@@ -59,7 +65,7 @@ Later, type `morphyos` in the container to update it, or to connect the backup s
 
 Open `index.html` from this repository in a browser. Then it is a preview with made-up data.
 
-The three wallpapers are not photos. They are computed from scratch by `tools/wallpaper.c`: mountains, sea, reflections and northern lights. The fonts are Onest and JetBrains Mono, see `fonts/LICENSE.txt`.
+The three wallpapers are not photos. They are computed from scratch by `tools/wallpaper.c`: mountains, sea, reflections and northern lights. The drives are our own 3D models, made with Blender by `tools/drives.py`. The fonts are Onest and JetBrains Mono, see `fonts/LICENSE.txt`.
 
 ## The plan
 

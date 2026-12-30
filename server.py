@@ -312,7 +312,12 @@ def do_ups(cfg):
 
 def do_nas(cfg):
     boxes = cfg.get("nas") or []
-    out = [{**_snmp(src.nas_read, c), "name": c["name"], "always": bool(c.get("always"))} for c in boxes]
+    out = []
+    for c in boxes:
+        r, web = _snmp(src.nas_read, c), None
+        if r["ok"]:                          # its own web page: the port from the setup, otherwise the usual ones
+            web = next((f"{'http' if p in (80, 5000) else 'https'}://{c['host']}:{p}/" for p in ([c["web"]] if c.get("web") else [5001, 5000]) if port_open(c["host"], p)), None)
+        out.append({**r, "name": c["name"], "always": bool(c.get("always")), "web": web})
     with _lock:
         R["nas"] = out
 
@@ -568,7 +573,8 @@ def build(cfg):
                                                                 for x in range(h - 23, h + 1)]}),
                 "nas": [{"name": b["name"], "ok": False, "always": b["always"], "error": b["error"]} if not b["ok"] else
                         {"name": b["name"], "ok": True, "model": b["model"], "temp": b["temp"], "generic": bool(b.get("generic")),
-                         "used": nas_space(b)[0], "total": nas_space(b)[1], "disks": [[d["name"], d["status"]] for d in b["disks"]]} for b in R["nas"]]}
+                         "used": nas_space(b)[0], "total": nas_space(b)[1], "web": b.get("web"),
+                         "disks": [[d["name"], d["status"], d["model"][:40], d["temp"] if isinstance(d["temp"], int) else 0] for d in b["disks"]]} for b in R["nas"]]}
         _page.update(body=json.dumps(data, ensure_ascii=False).encode(), at=now)
 
 
@@ -674,7 +680,7 @@ def tls_daily(_cfg):
 
 FILES = {"/wallpapers/aurora.jpg": "image/jpeg", "/wallpapers/dusk.jpg": "image/jpeg", "/wallpapers/moon.jpg": "image/jpeg",
          "/fonts/onest.woff2": "font/woff2", "/fonts/onest-ext.woff2": "font/woff2", "/fonts/jetbrains-mono.woff2": "font/woff2",
-         "/icon.png": "image/png"}
+         "/icon.png": "image/png", "/wallpapers/drives/hdd.webp": "image/webp", "/wallpapers/drives/nvme.webp": "image/webp"}
 MANIFEST = json.dumps({"name": "MorphyOS", "short_name": "MorphyOS", "start_url": "/", "display": "standalone", "background_color": "#07101f",
                        "theme_color": "#07101f", "icons": [{"src": "/icon.png", "sizes": "512x512", "type": "image/png"}]}).encode()
 _html = {}
@@ -924,11 +930,12 @@ def cli_ups():
 
 
 def cli_nas():
-    where, name, community, always = ask_lines(4)
+    where, name, community, always, web = ask_lines(5)
     host, port = address(where, 161)
     ver, r = _find_snmp(src.nas_read, host, port, community or "public")
     name = re.sub(r"[^\w .+#()-]", "", name)[:30] or host
-    box = {"name": name, "host": host, "port": port, "community": community or "public", "ver": ver, "always": always == "yes"}
+    box = {"name": name, "host": host, "port": port, "community": community or "public", "ver": ver, "always": always == "yes",
+           "web": int(web) if re.fullmatch(r"[1-9]\d{0,4}", web) and int(web) < 65536 else 0}
     change_config(lambda x: x.update(nas=[b for b in x.get("nas") or [] if b["name"] != name and (b["host"], b["port"]) != (host, port)] + [box]))
     print(f"Connected: {name}, {r['model']}")
 
