@@ -502,16 +502,27 @@ def fresh(cfg):
 _asked = {"t": 0}
 
 
-def do_latest(_cfg):
+def _github(url, most, now):
+    """A small file from the repository. The usual address can be five minutes old, so when you ask yourself, the answer
+    comes from GitHub's own door for programs. That one only allows 60 questions an hour, so it is not used otherwise."""
+    if now:
+        ask = urllib.request.Request(url.replace("https://raw.githubusercontent.com/MorphyDK/morphyos/main/", "https://api.github.com/repos/MorphyDK/morphyos/contents/"),
+                                     headers={"Accept": "application/vnd.github.raw+json", "User-Agent": "MorphyOS"})
+        with contextlib.suppress(OSError), urllib.request.urlopen(ask, timeout=10) as fh:
+            return fh.read(most)
+    with urllib.request.urlopen(url, timeout=15) as fh:
+        return fh.read(most)
+
+
+def do_latest(_cfg, now=False):
     """Is there a newer MorphyOS on GitHub? Nothing about you is sent."""
-    with urllib.request.urlopen(REPO_VERSION, timeout=15) as fh:
-        v = fh.read(40).decode("ascii", "replace").strip()
+    v = _github(REPO_VERSION, 40, now).decode("ascii", "replace").strip()
     if re.fullmatch(r"\d+\.\d+\.\d+", v):
         R["latest"] = v
     if newer() and (R["coming"] or [{}])[0].get("v") != v:
         for url in REPO_CHANGES:
-            with contextlib.suppress(OSError, ValueError), urllib.request.urlopen(url, timeout=15) as fh:
-                R["coming"] = [e for e in changes_ok(json.loads(fh.read(200_000))) if _ver(version()) < _ver(e["v"]) <= _ver(v)]
+            with contextlib.suppress(OSError, ValueError):
+                R["coming"] = [e for e in changes_ok(json.loads(_github(url, 200_000, now))) if _ver(version()) < _ver(e["v"]) <= _ver(v)]
                 break
 
 
@@ -1326,7 +1337,7 @@ class Web(Base):
             if time.time() - _asked["t"] > 20:
                 _asked["t"] = time.time()
                 try:
-                    do_latest(None)
+                    do_latest(None, now=True)
                 except OSError:
                     raise No("GitHub does not answer right now") from None
         elif what == "update":
