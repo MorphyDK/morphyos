@@ -37,6 +37,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import backup
+import phone
 import screen
 import shell
 import sources as src
@@ -137,6 +138,8 @@ def told(text, ip):
     if _h["events"] is not None:
         with _lock:
             note("pr" if "wrong" in text else "up", "warn" if "wrong" in text else "", text, "From " + ip)
+    if text != "Logged in to MorphyOS":
+        TEL.tell("login", "🔐 " + text, "" if "not you" in text else "Was it not you? Change your password in MorphyOS", 4)
 
 
 def login_attempt(ip):
@@ -748,6 +751,8 @@ def nas_space(b):
 
 # ---------------------------------------------------------------- history: a fault that comes, and that it is fine again
 
+SETTLE = 90                                  # and right after a start, nothing is fine again before everything has been asked
+_born = time.time()
 SURE = 40                                    # seconds a fault must last before it is written down (a power cut: at once)
 _h = {"events": None, "watch": None}
 
@@ -768,6 +773,28 @@ def note(kind, colour, text, extra="", when=None):
 
 def _changed():
     build(config())
+
+
+def my_door():
+    """Where a message leads when you tap it. It only works at home, or through your VPN."""
+    ips, port = my_names()[0], config().get("https_port") or 443
+    return f"https://{ips[0]}{'' if port == 443 else f':{port}'}/" if ips else ""
+
+
+TEL = phone.Phone(read_json, write_json, config, my_door)
+TEL.wake = lambda: kick("do_phone")
+
+
+def do_phone(_cfg):
+    """Tells once a day what can be updated, and sends what is waiting to be sent."""
+    mark = {"The Proxmox host": R["host"]["n"]} if R["host"] else {}
+    mark |= {g["name"]: g["ups"] for g in json.loads(_page["body"]).get("guests") or [] if type(g.get("ups")) is int}
+    lines = [f"{k}: {n} update{'' if n == 1 else 's'}" for k, n in mark.items() if n]
+    if newer():
+        lines.append(f"MorphyOS {newer()}")
+        mark["MorphyOS"] = int("".join(f"{x:03d}" for x in _ver(newer())))
+    TEL.updates(lines, mark)
+    TEL.send()
 
 
 UP = Updates(STATE, read_json, write_json, config, change_config, lambda *a: note(*a) if _h["events"] is not None else None, _changed)
@@ -799,6 +826,7 @@ def watch(cfg):
         w, now = _h["watch"], now_()
         before = json.dumps(w, sort_keys=True)
         found, dead = faults(cfg)
+        tel, bad, good = phone.settings(cfg), [], []
         opened, on = w["open"], {str(g["id"]): g["status"] == "running" for g in R["guests"]}
         for key, source, level, text, fine, extra, save in found:
             o = opened.setdefault(key, {"since": now, "said": False})
@@ -810,14 +838,22 @@ def watch(cfg):
             if save and not o["said"] and now - o["since"] >= (0 if key == "cut" else SURE):
                 o["said"] = True
                 note("pr", level, text, extra, o["since"])
+            if save and now - o["since"] >= (0 if key == "cut" else phone.WAIT) and (not o.get("tel") or key == "cut" and level == "bad" and o["tel"] != text):
+                want = phone.wants(tel, key)
+                if want:
+                    bad.append((phone.kind_of(key), text, level == "bad", o["since"]))
+                if want is not False:        # None: you don't want to hear about it, so not when it is fine again either
+                    o["tel"] = text if want else "-"
         live = {f[0] for f in found}
         for key in [k for k in opened if k not in live]:
             o = opened[key]
-            if o["src"] in dead:
+            if o["src"] in dead or o["said"] and time.time() - _born < SETTLE:
                 continue                     # nobody can tell right now: it is not fine just because we can't see it
             del opened[key]
             if o["said"] and o["fine"] and (not key.startswith("vm:") or on.get(key[3:])):
                 note("pr", "", o["fine"], ("Down for " if key[:3] == "vm:" else "It lasted ") + dur(now - o["since"]))
+                if o.get("tel", "-") != "-" and phone.wants(tel, key) is not None:
+                    good.append((phone.kind_of(key), o["fine"], ("Down for " if key[:3] == "vm:" else "It lasted ") + dur(now - o["since"])))
                 w["boot"].pop(key[3:], None) if key[:3] == "vm:" else None
         if R["node"] and not R["err"]:
             boots, up = w["boot"], R["at"]
@@ -825,6 +861,7 @@ def watch(cfg):
             fresh = R["node"]["uptime"] < 900
             if "host" in boots and host - boots["host"] > 120:
                 note("up", "", "Proxmox was restarted", when=host)
+                TEL.tell("down", "Proxmox was restarted", "It is running again")
             boots["host"] = host
             for g in R["guests"]:
                 k = str(g["id"])
@@ -838,6 +875,7 @@ def watch(cfg):
                         boots[k] = b
             for k in [k for k in boots if k != "host" and k not in on]:
                 del boots[k]
+        TEL.faults(bad, good)
         if json.dumps(w, sort_keys=True) != before:
             write_json("watch.json", w)
         return [{"lvl": f[2], "x": f[3], "n": f[5]} for f in found]
@@ -889,7 +927,7 @@ def build(cfg):
                                                                 for x in range(h - 23, h + 1)]}),
                 "plex": plex_view(cfg),
                 "pihole": R["pihole"] and {**R["pihole"], "web": f"http{'' if cfg['pihole'].get('plain') else 's'}://{cfg['pihole']['host']}:{cfg['pihole']['port']}/admin/" if cfg.get("pihole") else ""},
-                "bar": bar(cfg),
+                "bar": bar(cfg), "heard": cfg["heard"] if type(cfg.get("heard")) is int else 0,
                 "nas": [{"name": b["name"], "ok": False, "always": b["always"], "error": b["error"], "logo": logo_for(b["name"])} if not b["ok"] else
                         {"name": b["name"], "ok": True, "model": b["model"], "logo": logo_for(b["model"] or "") or logo_for(b["name"]), "temp": b["temp"], "generic": bool(b.get("generic")),
                          "used": nas_space(b)[0], "total": nas_space(b)[1], "web": b.get("web"),
@@ -936,7 +974,7 @@ def every(sec, fn, first=0):
 
 def start_readings():
     for sec, fn, first in ((10, do_pve, 0), (10, do_ups, 0), (60, do_nas, 0), (60, do_pbs, 0), (5, build, 1),
-                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (600, do_host, 6), (3, do_plex, 2), (30, do_pihole, 2), (30, do_services, 1), (21600, do_latest, 20), (21600, do_logos, 4), (600, do_updates, 25), (86400, do_old, 60)):
+                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (600, do_host, 6), (3, do_plex, 2), (30, do_pihole, 2), (30, do_services, 1), (21600, do_latest, 20), (21600, do_logos, 4), (600, do_updates, 25), (86400, do_old, 60), (60, do_phone, 5)):
         every(sec, fn, first)
 
 
@@ -1388,7 +1426,7 @@ class Web(Base):
                 make_sure(self.token())
                 self.json({"ok": True})
             return
-        if (part in ("connect", "disconnect", "plexline", "2fa") or part in ("shell", "screen") or what in ("restore/undo", "updates/line", "updates/find", "updates/add", "updates/forget", "updates/clean")) and not sure(self.token()):
+        if (part in ("connect", "disconnect", "plexline", "2fa") or what in ("phone/on", "phone/topic", "phone/save") or part in ("shell", "screen") or what in ("restore/undo", "updates/line", "updates/find", "updates/add", "updates/forget", "updates/clean")) and not sure(self.token()):
             return self.json({"error": "Confirm with your password", "sure": False}, 403)
         if part == "connect" and kind in CONNECT:
             if not _connecting.acquire(blocking=False):
@@ -1407,6 +1445,8 @@ class Web(Base):
             return self.json({"line": plex_line(address(a.get("address"), 22)[0])})
         if part == "shell":
             return self.json({"ok": True, **shell_change(kind, a, _sid(self.token()))})
+        if part == "phone":
+            return self.json({"ok": True, **phone_change(kind, a)})
         if part == "2fa":
             return self.two(what, a, flags)
         if what == "screen/ticket":
@@ -1442,6 +1482,9 @@ class Web(Base):
             save_bar(a.get("key"), a.get("on") is True)
         elif what == "seen":
             change_config(lambda c: c.update(seen=version()))
+        elif what == "heard":
+            if type(a.get("t")) is int and 0 < a["t"] < (now_() + 3600) * 1000:
+                change_config(lambda c: c.update(heard=max(a["t"], c["heard"] if type(c.get("heard")) is int else 0)))
         elif what == "hide":
             save_hidden(a)
         elif what == "layout":
@@ -1455,6 +1498,7 @@ class Web(Base):
             if not self.password(a.get("old")):
                 return None
             set_password(a.get("new"))
+            told("The password was changed", self.client_address[0])
             return self.json({"ok": True}, extra=[("Set-Cookie", f"{COOKIE}={session_new()}; Max-Age={SESSION}; {flags}")])
         elif what == "host/check":
             do_host(config())
@@ -2022,6 +2066,47 @@ def shell_change(what, a, sid):
     except ValueError as exc:
         raise No(str(exc)) from None
     return {}
+
+
+_tested = {"t": 0}
+
+
+def phone_change(what, a):
+    """Messages on your phone. The topic is only shown after your password: with it, anyone can read the messages."""
+    if what == "view":
+        return TEL.view()
+    p = phone.settings(config())
+    save = lambda **v: change_config(lambda c: c.update(phone={**p, **v}))
+    if what == "on":
+        save(on=True, topic=p["topic"] or phone.new_topic(), tz=str(a.get("tz") or "")[:60])
+    elif what == "topic":
+        if a.get("new") is True:
+            save(topic=phone.new_topic())
+    elif what == "save":
+        new = {k: a[k] for k in ("on", "kinds", "mute", "quiet", "from", "to", "tz") if k in a}
+        if "server" in a:
+            new["server"] = phone.server_ok(a["server"])
+            if not new["server"]:
+                raise No("Write the address like https://ntfy.sh")
+        save(**new)
+    elif what == "pause":
+        n = a.get("minutes")
+        if type(n) is not int or not 0 <= n <= 2880:
+            raise No("Choose how long")
+        save(pause=now_() + n * 60 if n else 0)
+    elif what == "test":
+        if time.time() - _tested["t"] < 5:
+            raise No("Wait a few seconds")
+        if not p["on"]:
+            raise No("Turn it on first")
+        _tested["t"] = time.time()
+        try:
+            TEL.test()
+        except OSError as exc:
+            raise No(str(exc)) from None
+    else:
+        raise No("Unknown")
+    return {**TEL.view(), **({"topic": phone.settings(config())["topic"]} if what in ("on", "topic") else {})}
 
 
 def updates_change(what, a):

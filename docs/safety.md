@@ -66,6 +66,7 @@ Use different ones.
 - **Written, never read back.** The page can save a token or a password, but never show it again
 - **The login:** only over https, five wrong passwords lock it for a minute, and the history shows logins and attempts. If you change the password, everyone must log in again
 - **Two-factor login** (you turn it on): a code works once, ten wrong codes in 15 minutes stop all codes for a while, and the history shows if somebody has your password but not the code. The QR code is drawn by MorphyOS itself. Backup codes are saved scrambled
+- **Messages on your phone** (you turn it on) pass through ntfy.sh, or your own ntfy server, which can read them. A message has the name of what is wrong and the local address of MorphyOS. Never a password, a key or an error text. The topic is a long random name that works like a password, so it is only shown after yours
 - **The page** runs its own script and nothing else. Names from your machines are shown as text, never as code
 - **Terminals and screens** only open to machines that Proxmox knows, never to the Proxmox host. The history says when, never what you typed or saw
 - **The backup file** is locked with AES-256 and a password you choose. Your MorphyOS password and your two-factor login are not in it

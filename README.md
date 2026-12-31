@@ -65,6 +65,7 @@ MorphyOS starts with a key that can only read. Everything more than that is **so
 
 - **Nothing on the Proxmox host.** The scripts refuse to run there
 - **Your password again** before connections are changed, and before a terminal, a screen or a backup is opened
+- **Messages on your phone** (you turn it on) go through ntfy. They say what is wrong, never a password or a key, and nothing can be sent back
 - **Two-factor login:** a code from an app on your phone, besides the password. Turn it on under **Name and password**
 - **Only https**, and five wrong passwords lock the login. The history tells you if somebody tried
 - **Easy to remove:** press **Stop updating**, and MorphyOS cleans up on the machine by itself

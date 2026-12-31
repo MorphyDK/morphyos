@@ -133,7 +133,7 @@ do_install(){
 # The second half, run by the new version from the folder it was downloaded to
 do_files(){
   local x="$1" new f
-  for f in VERSION setup.sh app/{server,sources,updates,shell,screen,backup,twofa}.py app/changes.json app/web/{index,welcome}.html app/web/{fonts,lib,pictures,wallpapers}; do
+  for f in VERSION setup.sh app/{server,sources,updates,shell,screen,backup,twofa,phone}.py app/changes.json app/web/{index,welcome}.html app/web/{fonts,lib,pictures,wallpapers}; do
     [[ -e "$x/$f" ]] || { err "The download is incomplete ($f is missing)"; return 1; }
   done
   python3 -m py_compile "$x"/app/*.py || { err "The download is damaged. Try again"; return 1; }

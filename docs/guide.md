@@ -28,6 +28,20 @@ Log in with your password **and** a code from an app on your phone. Then a stole
 - **New phone?** Turn it off, and on again with the new one
 - **Lost the phone and the backup codes?** Open the console of the container in Proxmox, type `morphyos` and choose **0**. After that, your password is enough
 
+## Messages on your phone
+
+Know it when a machine stops, the power goes, a backup fails, a disk is in trouble or somebody guesses your password. It uses the free app [ntfy](https://ntfy.sh).
+
+1. Open the MorphyOS menu, then **Messages on your phone**, and press **Turn on**
+2. Get the app ntfy on your phone, and say yes to messages
+3. Press **+** in the app and paste the topic from MorphyOS
+4. Press **Send a test**
+
+- Something must be wrong for two minutes before you hear about it, so a quick restart is quiet. A power cut is told at once
+- **No sound at night** still lets a power cut and wrong passwords make a sound
+- **Working on something?** Pause it for an hour, or eight
+- **If the whole Proxmox host stops, MorphyOS stops too**, and can't tell you. You get a message when it is running again
+
 ## Signs on the desktop
 
 - **Red number** on an icon: updates that are waiting
