@@ -5,7 +5,7 @@ import unittest
 from playwright.sync_api import sync_playwright
 
 import home
-from home import HTTPS, PASSWORD, PVE, SECRET, Visitor, until
+from home import HTTP, HTTPS, PASSWORD, PVE, SECRET, Visitor, until
 
 SIZES = {"computer": (1440, 900), "phone": (390, 844)}
 PICTURES = os.environ.get("PICTURES", "")
@@ -70,6 +70,19 @@ class Page(unittest.TestCase):
     def test_2_phone(self):
         """Log in and open every window on a phone"""
         self.windows("phone")
+
+    def test_4_welcome(self):
+        """The guide for the certificate shows the steps for your own device, and tells when it works"""
+        for agent, part in (("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", "mac"), ("Mozilla/5.0 (Windows NT 10.0; Win64)", "win"), ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7)", "ios"), ("Mozilla/5.0 (Linux; Android 16)", "and")):
+            tab = self.browser.new_context(user_agent=agent, viewport={"width": 390, "height": 844}).new_page()
+            tab.goto(f"http://127.0.0.1:{HTTP}/")
+            tab.wait_for_function("document.querySelector('#msg').textContent.includes('yet')")
+            self.assertEqual(tab.evaluate("[...document.querySelectorAll('[data-p]:not([hidden])')].map(e=>e.dataset.p).join()"), part)
+            self.assertLessEqual(tab.evaluate("document.documentElement.scrollWidth"), 390)
+            if PICTURES:
+                tab.screenshot(path=os.path.join(PICTURES, f"guide-{part}.png"), full_page=True)
+        tab.route("**/ping", lambda r: r.fulfill(status=200, body="{}"))
+        tab.wait_for_selector("#ok:not([hidden])")
 
     def test_3_preview(self):
         """The preview with made-up data opens without errors"""

@@ -12,31 +12,78 @@ section{background:rgba(8,16,32,.6);border:1px solid rgba(190,212,255,.18);borde
 a.b{display:inline-block;padding:12px 20px;border-radius:12px;background:#7cc7ff;color:#04182b;font-weight:600;text-decoration:none}a.b.q{background:rgba(255,255,255,.12);color:#fff}
 a:focus-visible,summary:focus-visible{outline:2px solid #fff;outline-offset:3px}
 details{border-top:1px solid rgba(190,212,255,.18);padding:12px 0}details:last-child{padding-bottom:0}summary{cursor:pointer;font-weight:600}ol{margin:10px 0 0;padding-left:22px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 18px}.tabs button{font:inherit;font-size:15px;color:#fff;background:rgba(255,255,255,.1);border:0;border-radius:10px;min-height:44px;padding:0 16px;cursor:pointer}.tabs [aria-selected=true]{background:#7cc7ff;color:#04182b;font-weight:600}
+button:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.st{list-style:none;counter-reset:n;padding:0;margin:0}.st>li{counter-increment:n;position:relative;padding:0 0 20px 50px}.st>li::before{content:counter(n);position:absolute;left:0;top:0;width:34px;height:34px;border-radius:50%;background:rgba(124,199,255,.2);color:#cfe9ff;font-weight:600;display:grid;place-items:center}.st b{color:#fff;font-weight:600}.st p{margin:6px 0 0;font-size:15.5px;color:#aebcd4}
+.no{border-left:3px solid #ffd58a;padding:2px 0 2px 14px;margin:8px 0 0!important}
+code{display:block;margin:10px 0 0;padding:12px 14px;border-radius:10px;background:#050b16;color:#a7f0cf;font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
+#ok{text-align:center;padding:40px 0}#ok svg{width:120px;height:120px}#ok h1{margin-top:14px}[hidden]{display:none!important}
 #wait:empty{display:none}#wait{color:#ffd58a}
 </style>
 </head>
 <body>
 <main>
+<div id="ok" hidden><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="56" fill="#35c98a"/><path d="M34 62l18 18 34-38" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg><h1>It worked</h1><p>This device knows MorphyOS now. Opening it…</p></div>
+<div id="all">
 <h1>Welcome to MorphyOS</h1>
 <p id="msg">Checking whether this device already knows MorphyOS…</p>
 <p id="wait">{{WAIT}}</p>
 <section>
 <h2>Best: let this device know MorphyOS</h2>
-<p>You do this once on each device. After that you get the padlock and no warnings. The certificate was made by your own MorphyOS and only counts for addresses on a home network.</p>
-<p><a class="b" href="morphyos.crt">Get the certificate</a></p>
-<details><summary>iPhone and iPad</summary><ol><li>Open this page in Safari, tap the button above and choose Allow.</li><li>Open Settings and tap Profile Downloaded, then Install.</li><li>Go to Settings, General, About, Certificate Trust Settings and turn on MorphyOS.</li></ol></details>
-<details><summary>Mac</summary><ol><li>Open the downloaded file. Keychain Access opens.</li><li>Find MorphyOS and double-click it.</li><li>Open Trust and choose Always Trust.</li></ol></details>
-<details><summary>Windows</summary><ol><li>Open the downloaded file and choose Install Certificate.</li><li>Choose Current User, then Place all certificates in the following store.</li><li>Browse to Trusted Root Certification Authorities and finish.</li></ol></details>
+<p>You do this once on each device, and it takes about two minutes. After that you get the padlock and no warnings. Keep this page open: it tells you when it works.</p>
+<div class="tabs" role="tablist"><button type="button" role="tab" data-t="mac">Mac</button><button type="button" role="tab" data-t="win">Windows</button><button type="button" role="tab" data-t="ios">iPhone and iPad</button><button type="button" role="tab" data-t="and">Android</button></div>
+
+<div data-p="mac"><ol class="st">
+<li><a class="b" href="morphyos.crt">Get the certificate</a><p>It is saved as <b>morphyos.crt</b> in your Downloads folder.</p></li>
+<li><b>Double-click the file.</b> An app called Keychain Access opens.<p>If it asks which keychain, choose <b>login</b> and press <b>Add</b>. If it asks about the app Passwords, choose <b>Open Keychain Access</b>.</p></li>
+<li><b>Find MorphyOS in the list.</b> It is easy to miss: type <b>MorphyOS</b> in the search field at the top right.<p>Still nothing? Click <b>login</b> on the left and then <b>Certificates</b> at the top. If it isn't there, look under <b>System</b>.</p></li>
+<li><b>Double-click MorphyOS</b>, and then click the little arrow next to the word <b>Trust</b>.<p>The arrow is easy to overlook. More lines appear when you click it.</p></li>
+<li>In the first menu, <b>When using this certificate</b>, choose <b>Always Trust</b>.</li>
+<li><b>Close the small window</b> with the red button, and use your fingerprint or the password of your Mac.<p class="no">It is only saved when you have done this. If you were not asked, start again from step 4.</p></li>
+</ol>
+<details><summary>Rather do it with one line in the Terminal</summary><p style="margin:10px 0 0">Get the certificate above first. Then open the app Terminal, paste this, and press Enter. Your Mac asks for your password. It does the same as steps 2 to 6.</p><code>security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db ~/Downloads/morphyos.crt</code></details></div>
+
+<div data-p="win" hidden><ol class="st">
+<li><a class="b" href="morphyos.crt">Get the certificate</a><p>It is saved as <b>morphyos.crt</b> in Downloads. If the browser hesitates, choose <b>Keep</b>.</p></li>
+<li><b>Open the file</b> and press <b>Install Certificate</b>.</li>
+<li>Choose <b>Current User</b> and press <b>Next</b>.</li>
+<li>Choose the <b>lower</b> one: <b>Place all certificates in the following store</b>. Then press <b>Browse</b>.<p class="no">Don't let Windows choose by itself. It puts the certificate in the wrong place, and the warning stays.</p></li>
+<li>Choose <b>Trusted Root Certification Authorities</b>. It is the second folder in the list. Press <b>OK</b>, <b>Next</b> and <b>Finish</b>.<p>"Root" only means that Windows trusts what it has signed. It has nothing to do with the root user on Linux.</p></li>
+<li>Windows shows a <b>security warning</b> and asks if you are sure. Press <b>Yes</b>.<p>That is normal: it always asks, because it doesn't know who made the certificate. Your own MorphyOS did.</p></li>
+<li><b>Close the browser completely</b>, all windows, and open this page again.</li>
+</ol>
+<details><summary>Rather do it with one line in PowerShell</summary><p style="margin:10px 0 0">Get the certificate above first. Then open PowerShell, paste this, and press Enter. Say Yes to the warning. It does the same as steps 2 to 6.</p><code>Import-Certificate -FilePath "$HOME\Downloads\morphyos.crt" -CertStoreLocation Cert:\CurrentUser\Root</code></details></div>
+
+<div data-p="ios" hidden><ol class="st">
+<li>Use <b>Safari</b> for this. <br><a class="b" style="margin-top:10px" href="morphyos.crt">Get the certificate</a><p>Tap <b>Allow</b>.</p></li>
+<li>Open <b>Settings</b>. At the top it says <b>Profile Downloaded</b>. Tap it, then <b>Install</b>, and type the code of your phone.<p>Can't see it? Go to <b>General</b>, then <b>VPN &amp; Device Management</b>.</p></li>
+<li>Go to <b>General</b>, <b>About</b>, and all the way down to <b>Certificate Trust Settings</b>. Turn on <b>MorphyOS</b>.<p class="no">Many stop after step 2. It only works when this one is on too.</p></li>
+<li>Come back to this page.</li>
+</ol></div>
+
+<div data-p="and" hidden><ol class="st">
+<li><a class="b" href="morphyos.crt">Get the certificate</a></li>
+<li>Open <b>Settings</b> and search for <b>CA certificate</b>. The place has different names on different phones.</li>
+<li>Choose <b>CA certificate</b>, then <b>Install anyway</b>, and pick <b>morphyos.crt</b> in your downloads.</li>
+<li>Come back to this page.</li>
+</ol></div>
+<details><summary>Is it safe?</summary><p style="margin:10px 0 0">Yes, when it is your own MorphyOS. The certificate was made by it, it is different in every home, and it only counts for addresses on a home network. It can't be used for your bank or any other website.</p></details>
 </section>
 <section>
 <h2>Or just take a look</h2>
 <p>Your browser warns you, because it doesn't know MorphyOS yet. Your password is still sent encrypted.</p>
 <p style="margin:0"><a class="b q" id="go" href="{{URL}}">Open MorphyOS</a></p>
 </section>
+</div>
 </main>
 <script>
-{const u=document.getElementById("go").href,m=document.getElementById("msg");let n=0;
-const t=()=>fetch(u+"ping",{mode:"no-cors",cache:"no-store"}).then(()=>location.replace(u)).catch(()=>{m.textContent="This device doesn't know MorphyOS yet. Choose one of these:";if(++n<200)setTimeout(t,3000)});t()}
+{const q=s=>document.querySelector(s),u=q("#go").href,m=q("#msg"),a=navigator.userAgent;let n=0;
+const show=k=>{document.querySelectorAll("[data-p]").forEach(e=>e.hidden=e.dataset.p!==k);document.querySelectorAll("[data-t]").forEach(e=>e.setAttribute("aria-selected",e.dataset.t===k))};
+document.querySelectorAll("[data-t]").forEach(e=>e.onclick=()=>show(e.dataset.t));
+show(/iPhone|iPad/.test(a)||/Macintosh/.test(a)&&navigator.maxTouchPoints>1?"ios":/Android/.test(a)?"and":/Windows/.test(a)?"win":"mac");
+const t=()=>fetch(u+"ping",{mode:"no-cors",cache:"no-store"}).then(()=>{if(!n)return location.replace(u);q("#all").hidden=true;q("#ok").hidden=false;scrollTo(0,0);setTimeout(()=>location.replace(u),2500)})
+.catch(()=>{m.textContent="This device doesn't know MorphyOS yet. "+(n>40?"Done with all the steps? Close the browser completely, and open this page again.":"Choose one of these:");if(++n<1200)setTimeout(t,3000)});
+if(location.hash==="#guide")m.textContent="This is the guide. Choose the kind of device:";else t()}
 </script>
 </body>
 </html>

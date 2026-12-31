@@ -4,15 +4,11 @@ What may come next. These are ideas, not promises, and the order can change. Do 
 
 ## Before version 1.0
 
-The things that make it safe to lean on.
-
-| | What | Why |
-|---|---|---|
-| 1 | **A snapshot before an update**, and a button to go back | An update that goes wrong becomes a small thing. It needs one more right in Proxmox, so it is something you turn on yourself |
+Everything that was on this list is made. Now it has to run well for some days first.
 
 ## After that
 
-- **Quiet updates at night:** pick the machines, the day and the time. A snapshot first, and Plex still waits
+- **Quiet updates at night:** pick the machines, the day and the time. Plex still waits
 - **Graphs that remember:** processor, memory, disk and power for the last week and month
 - **It is going to be full:** "this disk is full in about four months"
 - **Docker:** which programs run in the containers, and which have a new version
