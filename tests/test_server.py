@@ -183,7 +183,7 @@ class Server(unittest.TestCase):
 
     def test_13_restart(self):
         """After a restart you are still logged in, and nothing is forgotten"""
-        before = len(self.me.get("/api/state")[1]["events"])
+        before = len(until(lambda: self.me.get("/api/state")[1].get("events")))
         self.home.stop()
         self.home.start()
         self.assertTrue(until(lambda: self.me.get("/api/state")[1].get("guests"), 30))
