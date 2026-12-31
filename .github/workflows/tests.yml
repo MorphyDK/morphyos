@@ -1,0 +1,69 @@
+# GitHub runs these by itself every time something changes. They use computers at GitHub, never your homelab.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Login, safety and messages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+      - name: Look for spelling mistakes in the code
+        run: |
+          python3 -m compileall -q app tests
+          for f in setup.sh machines/*.sh tests/*.sh; do bash -n "$f"; done
+      - name: Try it
+        run: python3 tests/run.py server
+
+  page:
+    name: The desktop, on a computer and a phone
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+      - name: Get a browser
+        run: |
+          python3 -m venv /tmp/v
+          /tmp/v/bin/pip install -q playwright
+          /tmp/v/bin/playwright install --with-deps chromium
+      - name: Try it
+        run: mkdir -p /tmp/pictures && PICTURES=/tmp/pictures /tmp/v/bin/python tests/run.py page
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: pictures
+          path: /tmp/pictures
+          if-no-files-found: ignore
+          retention-days: 14
+
+  install:
+    name: Install, update and restart
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Get the version before this one
+        run: mkdir /tmp/before && git archive HEAD^ | tar x -C /tmp/before
+      - name: Try it
+        run: sudo --preserve-env=GITHUB_ACTIONS,GITHUB_STEP_SUMMARY bash tests/install.sh /tmp/before

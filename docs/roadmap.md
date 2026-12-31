@@ -10,7 +10,6 @@ The things that make it safe to lean on.
 |---|---|---|
 | 1 | **Where am I logged in?** See your devices, and log one of them out | You can lose a phone |
 | 2 | **A snapshot before an update**, and a button to go back | An update that goes wrong becomes a small thing. It needs one more right in Proxmox, so it is something you turn on yourself |
-| 3 | **Automatic tests on GitHub** before every version | Fewer mistakes reach you |
 
 ## After that
 

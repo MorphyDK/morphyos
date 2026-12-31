@@ -1,0 +1,187 @@
+"""Does MorphyOS do what it should, and refuse what it must?"""
+import json
+import os
+import sys
+import time
+import unittest
+
+import home
+from home import HTTPS, NTFY, PASSWORD, PVE, SECRET, Ntfy, Proxmox, Visitor, every_change, until
+
+sys.path.insert(0, os.path.join(home.HERE, "..", "app"))
+import backup  # noqa: E402
+import twofa  # noqa: E402
+
+THEIRS = ("connect/pve", "connect/screen", "disconnect", "plexline", "shell/ticket", "shell/key", "screen/ticket", "updates/line", "updates/add",
+          "2fa/new", "2fa/on", "2fa/off", "2fa/codes", "phone/on", "phone/topic", "phone/save", "restore/undo")
+
+
+class Server(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.home = home.Home()
+        cls.me = Visitor()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.home.close()
+
+    def test_01_login(self):
+        """You can log in with your password, and not with another one"""
+        self.assertEqual(Visitor().post("login", {"password": "wrong-password"})[0], 403)
+        self.assertEqual(self.me.login()[0], 200)
+        cookie = self.me.last.headers["Set-Cookie"]
+        for word in ("HttpOnly", "Secure", "SameSite=Strict"):
+            self.assertIn(word, cookie)
+        self.assertEqual(self.me.get("/api/state")[0], 200)
+
+    def test_02_strangers(self):
+        """A stranger can see nothing and change nothing"""
+        who = Visitor()
+        for path in ("/api/state", "/api/setup", "/api/job", "/wallpapers/own.jpg", "/config.json", "/../server.py", "/lib/../../server.py", "/..%2fserver.py"):
+            self.assertIn(who.get(path)[0], (401, 403, 404), path)
+        self.assertGreater(len(every_change()), 30)
+        for what in {*every_change(), *THEIRS}:
+            self.assertIn(who.post(what)[0], (401, 403), what)
+
+    def test_03_other_pages(self):
+        """Another web page can't use your login behind your back"""
+        for what in {*every_change(), *THEIRS}:
+            self.assertEqual(self.me.post(what, header=False)[0], 403, what)
+
+    def test_04_password_again(self):
+        """Important things ask for the password again"""
+        for what in THEIRS:
+            code, answer = self.me.post(what)
+            self.assertEqual((code, answer.get("sure")), (403, False), what)
+
+    def test_05_proxmox(self):
+        """Proxmox can be connected, but a token that can do too much is refused"""
+        self.me.sure()
+        token = {"address": f"127.0.0.1:{PVE}", "token": "root@pam!morphyos", "secret": SECRET}
+        Proxmox.rights = {"VM.PowerMgmt": 1}
+        self.assertEqual(self.me.post("connect/pve", token)[0], 400)
+        Proxmox.rights = {}
+        code, answer = self.me.post("connect/pve", token)
+        self.assertEqual(code, 200, answer)
+        names = until(lambda: [g["name"] for g in self.me.get("/api/state")[1]["guests"]])
+        self.assertIn("plex", [n.lower() for n in names])
+        self.assertEqual(len(names), 4)
+
+    def test_06_secrets(self):
+        """Secrets can be written, but never read back"""
+        for path in ("/api/state", "/api/setup"):
+            text = json.dumps(self.me.get(path)[1])
+            self.assertNotIn(SECRET, text)
+            self.assertNotIn("pbkdf2", text)
+
+    def test_07_messages(self):
+        """A machine that stops comes in the history and on your phone, and so does that it is back"""
+        self.me.sure()
+        code, answer = self.me.post("phone/on", {"tz": "Europe/Copenhagen"})
+        self.assertEqual(code, 200)
+        self.assertRegex(answer["topic"], r"^morphyos-[a-z0-9]{24}$")
+        self.assertEqual(self.me.post("phone/save", {"server": f"http://127.0.0.1:{NTFY}"})[0], 200)
+        self.assertNotIn(answer["topic"], json.dumps([self.me.post("phone/view")[1], self.me.get("/api/state")[1]]))
+        titles = lambda: " ".join(m["title"].lower() for m in Ntfy.got)
+        Proxmox.stopped = {102}
+        self.assertTrue(until(lambda: "web is down" in titles()), titles())
+        Proxmox.stopped = set()
+        self.assertTrue(until(lambda: "web is up again" in titles()), titles())
+        history = " ".join(e["x"].lower() for e in self.me.get("/api/state")[1]["events"])
+        self.assertIn("web is down", history)
+        self.assertIn("web is up again", history)
+
+    def test_08_proxmox_gone(self):
+        """When Proxmox does not answer, MorphyOS says so and does not blame the machines"""
+        Proxmox.answers = False
+        wrong = lambda: [w["x"] for w in self.me.get("/api/state")[1]["wrong"]]
+        try:
+            self.assertTrue(until(lambda: "Proxmox does not answer" in wrong()), wrong())
+            self.assertFalse([w for w in wrong() if w.endswith("is down")])
+        finally:
+            Proxmox.answers = True
+        self.assertTrue(until(lambda: not wrong()), wrong())
+
+    def test_09_odd_input(self):
+        """Strange input is refused, and nothing breaks"""
+        self.me.sure()
+        for url in ("javascript:alert(1)", "http://a\"onx=1", "file:///etc/passwd", "http://x<y"):
+            self.assertEqual(self.me.post("service", {"name": "x", "url": url})[0], 400, url)
+        for bad in ("../../etc", "1;id", -1, None, [], {}, "9" * 50, "101 -oProxyCommand=x"):
+            for what in ("shell/ticket", "screen/ticket", "updates/add", "machine"):
+                self.assertEqual(self.me.post(what, {"id": bad, "address": "$(id)", "user": "-x"})[0], 400, (what, bad))
+        self.assertEqual(self.me.get("/api/state")[0], 200)
+
+    def test_10_two_factor(self):
+        """Two-factor login: the code is needed, works once, and a backup code gets you in"""
+        self.me.sure()
+        key = self.me.post("2fa/new")[1]["secret"].replace(" ", "")
+        step = lambda: int(time.time() // 30)
+        first = step()
+        code, answer = self.me.post("2fa/on", {"code": twofa.code_at(key, first)})
+        self.assertEqual(code, 200, answer)
+        self.assertEqual(len(answer["codes"]), 10)
+        who = Visitor()
+        code, said = who.login()
+        self.assertEqual((code, said.get("code")), (403, True))
+        self.assertEqual(who.login(code=twofa.code_at(key, first))[0], 403, "a code that was used")
+        self.assertEqual(who.login(code=answer["codes"][0])[0], 200)
+        self.assertEqual(Visitor().login(code=answer["codes"][0])[0], 403, "a backup code that was used")
+        phone = Visitor()
+        self.assertEqual(phone.login(code=answer["codes"][1], trust=True)[0], 200)
+        phone.post("logout")
+        self.assertEqual(phone.login()[0], 200, "a trusted device")
+        self.assertEqual(self.me.get("/api/state")[0], 200)
+
+    def test_11_way_back(self):
+        """Lost your phone? You can turn two-factor login off from the container"""
+        self.assertEqual(self.home.run("--two-off")[0], 0)
+        self.assertEqual(self.me.get("/api/state")[0], 401)
+        self.assertEqual(self.me.login()[0], 200)
+
+    def test_12_restart(self):
+        """After a restart you are still logged in, and nothing is forgotten"""
+        before = len(self.me.get("/api/state")[1]["events"])
+        self.home.stop()
+        self.home.start()
+        self.assertTrue(until(lambda: self.me.get("/api/state")[1].get("guests"), 30))
+        self.assertGreaterEqual(len(self.me.get("/api/state")[1]["events"]), before)
+
+    def test_13_guessing(self):
+        """Five wrong passwords lock the door for a while"""
+        for _ in range(5):
+            Visitor().post("login", {"password": "guess-guess-guess"})
+        self.assertEqual(Visitor().login()[0], 429)
+        self.assertEqual(self.me.get("/api/state")[0], 200)
+
+    def test_99_no_errors(self):
+        """Nothing went wrong inside while all this happened"""
+        self.assertNotRegex(self.home.said(), r"Traceback|Error\(")
+
+
+class Parts(unittest.TestCase):
+    def test_codes(self):
+        """The login codes are the ones every authenticator app makes"""
+        key = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"                    # the example from the standard, RFC 6238
+        self.assertEqual([twofa.code_at(key, t // 30) for t in (59, 1111111109, 2000000000)], ["287082", "081804", "279037"])
+
+    def test_backup(self):
+        """A backup opens with its password only, and one changed byte is noticed"""
+        data = {"made": 1, "version": "0.1.0", "files": {}}
+        blob = backup.lock(data, "a-long-password")
+        self.assertEqual(backup.unlock(blob, "a-long-password"), data)
+        for bad, pw in ((blob, "another-password"), (blob[:-1] + bytes([blob[-1] ^ 1]), "a-long-password")):
+            with self.assertRaises(ValueError):
+                backup.unlock(bad, pw)
+
+    def test_versions(self):
+        """The version, the news and the script for the machines agree with each other"""
+        root = os.path.join(home.HERE, "..")
+        read = lambda *p: open(os.path.join(root, *p), encoding="utf-8").read()
+        self.assertEqual(json.loads(read("app", "changes.json"))[0]["v"], read("VERSION").strip())
+        import updates
+        self.assertIn(f"morphyos-update {updates.SCRIPT_V}", read("machines", "update.sh"))
+
+
+assert HTTPS and PASSWORD

@@ -2,6 +2,8 @@
 
 **Your homelab as its own little computer, in the browser.**
 
+[![Tests](https://github.com/MorphyDK/morphyos/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/MorphyDK/morphyos/actions/workflows/tests.yml)
+
 ![A tour of the desktop](docs/tour.gif)
 
 Your Proxmox machines are icons on a desktop. Click one to see how it is doing, update it, log in to it, or open its screen. It works on your computer and on your phone, and nothing is installed on the Proxmox host.
@@ -69,6 +71,7 @@ MorphyOS starts with a key that can only read. Everything more than that is **so
 - **Two-factor login:** a code from an app on your phone, besides the password. Turn it on under **Name and password**
 - **Only https**, and five wrong passwords lock the login. The history tells you if somebody tried
 - **Easy to remove:** press **Stop updating**, and MorphyOS cleans up on the machine by itself
+- **Tested by GitHub** at every change: it installs MorphyOS on an empty computer, logs in and tries to break in. The green mark at the top shows how it went
 - **You can check it all.** Every script is in [`machines/`](machines), and [docs/safety.md](docs/safety.md) shows each file, what it does and how to remove it by hand
 
 > [!IMPORTANT]
