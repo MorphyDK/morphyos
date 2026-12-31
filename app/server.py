@@ -364,7 +364,7 @@ def port_open(host, port):
 # ---------------------------------------------------------------- the readings, each at its own pace
 
 now_ = lambda: int(time.time())
-R = {"node": None, "guests": [], "err": "", "at": 0, "ips": {}, "web": {}, "storage": [], "disks": [], "next": None, "log": {}, "pvepbs": [],
+R = {"node": None, "guests": [], "err": "", "at": 0, "ips": {}, "web": {}, "storage": [], "disks": [], "next": None, "log": {}, "pvepbs": [], "host": None,
      "ups": None, "nas": [], "pbs": None, "cpu": {}, "plex": None, "seen": 0, "svc": {}, "latest": "", "coming": [], "pihole": None, "rdp": set()}
 _pbs_state = {}
 _lock = threading.RLock()
@@ -436,6 +436,11 @@ def do_slow(cfg, node):
     _part("next", lambda: src.pve_next_backup(cfg))
     _part("pvepbs", lambda: src.pve_pbs(cfg))
     _part("disks", lambda: src.pve_disks(cfg, node))
+
+
+@with_node
+def do_host(cfg, node):
+    _part("host", lambda: src.pve_updates(cfg, node))
 
 
 def _snmp(read, c):
@@ -871,7 +876,7 @@ def build(cfg):
                 "services": [{k: v.get(k) for k in ("id", "name", "g", "url")} | dict(zip("ab", COLOURS.get(v.get("color"), COLOURS["blue"]))) |
                              {"logo": logo_for(v["name"], v.get("logo")), "on": None if v["id"] not in R["svc"] else R["svc"][v["id"]] is not None} for v in cfg.get("services") or []],
                  "setup": pve_ready(cfg), "host": node["name"] if node else "", "pveurl": cfg.get("pve_url") or "", "screen": bool(cfg.get("screen")), "err": R["err"],
-                "pve": node and {"cpu": round(node["cpu"], 1), "mem": round(node["mem"], 1), "up": node["uptime"], "ver": (node["version"] or [""])[0],
+                "pve": node and {"apt": R["host"], "cpu": round(node["cpu"], 1), "mem": round(node["mem"], 1), "up": node["uptime"], "ver": (node["version"] or [""])[0],
                                  "disk": round(100 * sum(s["used"] for s in local) / (sum(s["total"] for s in local) or 1), 1) if local else None},
                 "guests": guests, "wrong": wrong, "bk": bk, "events": list(reversed(_h["events"][-200:])),
                 "storage": [{k: s[k] for k in ("name", "type", "used", "total")} for s in R["storage"]],
@@ -928,7 +933,7 @@ def every(sec, fn, first=0):
 
 def start_readings():
     for sec, fn, first in ((10, do_pve, 0), (10, do_ups, 0), (60, do_nas, 0), (60, do_pbs, 0), (5, build, 1),
-                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (3, do_plex, 2), (30, do_pihole, 2), (30, do_services, 1), (21600, do_latest, 20), (21600, do_logos, 4), (600, do_updates, 25), (86400, do_old, 60)):
+                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (600, do_host, 6), (3, do_plex, 2), (30, do_pihole, 2), (30, do_services, 1), (21600, do_latest, 20), (21600, do_logos, 4), (600, do_updates, 25), (86400, do_old, 60)):
         every(sec, fn, first)
 
 
@@ -1369,6 +1374,9 @@ class Web(Base):
                 return None
             set_password(a.get("new"))
             return self.json({"ok": True}, extra=[("Set-Cookie", f"{COOKIE}={session_new()}; Max-Age={SESSION}; {flags}")])
+        elif what == "host/check":
+            do_host(config())
+            build(config())
         elif what == "latest":
             if time.time() - _asked["t"] > 20:
                 _asked["t"] = time.time()
@@ -1658,7 +1666,7 @@ def forget(what):
         if what == "pve":
             src._conf_cache.clear()
             R["cpu"].clear()
-            R.update(node=None, guests=[], err="", ips={}, web={}, rdp=set(), storage=[], disks=[], next=None, log={}, pvepbs=[])
+            R.update(node=None, guests=[], err="", ips={}, web={}, rdp=set(), storage=[], disks=[], next=None, log={}, pvepbs=[], host=None)
         elif what == "pbs":
             _pbs_state.clear()
             R["pbs"] = None
@@ -1956,6 +1964,7 @@ def updates_change(what, a):
     elif what == "check":
         if UP.job["running"] or UP.busy.locked():
             raise No("It is already looking")
+        kick("do_host")
         threading.Thread(target=UP.check, kwargs={"on": running_ids()}, daemon=True).start()
     elif what in ("add", "forget", "clean", "reboot", "tidy"):
         i = str(a.get("id") or "")

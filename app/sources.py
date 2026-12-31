@@ -326,6 +326,30 @@ def pve_get(cfg, path, timeout=8):
         conn.close()
 
 
+KERNEL = re.compile(r"(?:proxmox|pve)-kernel-(\d+\.\d+\.\d+-\d+-pve)(?:-signed)?")
+
+
+def pve_updates(cfg, node):
+    """What waits for the Proxmox host itself. Only reads the list that Proxmox makes once a day: nothing is installed
+    from here, ever. Older Proxmox does not show it to a token that can only read. Then it is left out."""
+    names = sorted({str(r.get("Package") or "") for r in pve_get(cfg, f"/nodes/{node}/apt/update", timeout=20) or []} - {""})
+    out = {"n": len(names), "names": names[:200], "kernel": any(re.match(r"(proxmox|pve)-kernel", x) for x in names), "again": False}
+    try:                                     # a newer kernel installed than the one that runs? Then it waits for a restart
+        st = pve_get(cfg, f"/nodes/{node}/status")
+        run = str((st.get("current-kernel") or {}).get("release") or "")
+        if not run and (m := re.search(r"\d+\.\d+\.\d+-\d+-pve", str(st.get("kversion", "")))):
+            run = m[0]
+        have = [m[1] for v in pve_get(cfg, f"/nodes/{node}/apt/versions", timeout=20) or []
+                if v.get("CurrentState", "Installed") == "Installed" and (m := KERNEL.fullmatch(str(v.get("Package") or "")))]
+
+        def key(k):
+            return [int(x) for x in re.findall(r"\d+", k)]
+        out["again"] = bool(run and have) and max(map(key, have)) > key(run)
+    except PveError:
+        pass
+    return out
+
+
 _conf_cache = {}  # (kind, id) -> (tid, conf)
 
 

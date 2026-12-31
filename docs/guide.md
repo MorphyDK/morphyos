@@ -30,6 +30,8 @@ Press **Update** on a machine, or **Update all**. You see how far it is, which p
 
 After a kernel update MorphyOS recommends a restart. Nothing restarts by itself. After that, **Clean up** shows you which old kernels and libraries can go.
 
+**The Proxmox host itself** is different. A red sign in the Proxmox box tells you when it has updates, and a yellow one when it needs a restart. Click on it to see what is waiting and how to install it in Proxmox. MorphyOS never installs anything on the host.
+
 **A new machine:** create it in Proxmox, copy the line under **Set up more machines**, and paste it as root in the Console of the machine. Does it say `curl: command not found`? Run `apt update && apt install -y curl` first.
 
 You need a **new line on all machines** if you install MorphyOS from scratch or give it another address.
