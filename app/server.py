@@ -553,7 +553,9 @@ def do_ups(cfg):
     if r["ok"]:
         if time.time() - _more["t"] > 60 or _more["host"] != c["host"]:
             x = _snmp(src.ups_more, c)
-            _more.update(t=time.time(), host=c["host"], x=x if "error" not in x else {})
+            x = x if "error" not in x else {}
+            x["web"] = next((f"{k}://{c['host']}/" for k, p in (("https", 443), ("http", 80)) if port_open(c["host"], p)), "")
+            _more.update(t=time.time(), host=c["host"], x=x)
         r["more"] = _more["x"]
     with _lock:
         R["ups"] = r
