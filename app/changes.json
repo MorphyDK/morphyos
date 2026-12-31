@@ -1,4 +1,5 @@
 [
+ {"v": "0.24.8", "d": "2026-12-31", "t": "Your own address for Pi-hole", "new": ["Did you write another web address on the Pi-hole machine under Edit? Then Open Pi-hole uses it too. Handy when your computer and MorphyOS are let through a firewall on different ports"], "fix": []},
  {"v": "0.24.7", "d": "2026-12-31", "t": "Open Pi-hole", "new": [], "fix": ["A click on the Pi-hole machine had no button to its page when a firewall only lets MorphyOS through to the secure port 443"]},
  {"v": "0.24.6", "d": "2026-12-31", "t": "Machine or service?", "new": ["Services have a small arrow in the corner of their icon. Everything without an arrow is a machine or a NAS. Hold the mouse over an icon to read what it is"], "fix": []},
  {"v": "0.24.5", "d": "2026-12-31", "t": "Open a service", "new": ["The window of a service has an Open button, and tells that a click on its icon on the desktop opens the page right away"], "fix": []},

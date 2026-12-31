@@ -716,6 +716,16 @@ def do_pbs(cfg):
 _pi_state = {}
 
 
+def pi_page(cfg):
+    """Where the button leads. Your own computer may be let through on another port than MorphyOS, so an address you wrote on the machine wins."""
+    c = cfg.get("pihole")
+    if not c:
+        return ""
+    own = next((((cfg.get("machines") or {}).get(str(i)) or {}).get("url") for i, ips in R["ips"].items() if c["host"] in (ips or [])), None)
+    port = "" if c["port"] == (80 if c.get("plain") else 443) else f":{c['port']}"
+    return own or f"http{'' if c.get('plain') else 's'}://{c['host']}{port}/admin/"
+
+
 def do_pihole(cfg):
     c = cfg.get("pihole")
     if not c:
@@ -1087,7 +1097,7 @@ def build(cfg):
                                "name": u["model"] if u["maker"].lower() in u["model"].lower() else f"{u['maker']} {u['model']}".strip(), "more": u.get("more") or {}, "use": power_view(cfg), "hours": [[round(rows[x]["sum"] / rows[x]["n"]) if x in rows and rows[x]["n"] else None, bool(x in rows and rows[x]["cut"])]
                                                                 for x in range(h - 23, h + 1)]}),
                 "plex": plex_view(cfg),
-                "pihole": R["pihole"] and {**R["pihole"], "web": f"http{'' if cfg['pihole'].get('plain') else 's'}://{cfg['pihole']['host']}:{cfg['pihole']['port']}/admin/" if cfg.get("pihole") else ""},
+                "pihole": R["pihole"] and {**R["pihole"], "web": pi_page(cfg)},
                 "bar": bar(cfg), "heard": cfg["heard"] if type(cfg.get("heard")) is int else 0,
                 "nas": [{"name": b["name"], "ok": False, "always": b["always"], "error": b["error"], "logo": logo_for(b["name"])} if not b["ok"] else
                         {"name": b["name"], "ok": True, "model": b["model"], "logo": logo_for(b["model"] or "") or logo_for(b["name"]), "temp": b["temp"], "generic": bool(b.get("generic")),
