@@ -113,7 +113,7 @@ Press **Screen** on a virtual machine, or right click on its icon. The first tim
 
 - **The disks turn and the arms move.** On a Synology they follow how busy each disk was in the last minute. For other brands it is only for fun. Turn it off in Settings, **Enable animations**
 - **Click on a disk** for its health, model and temperature
-- **Open DSM** goes to the login page. MorphyOS finds it by itself for Synology, QNAP, ASUSTOR, UGREEN, TerraMaster, TrueNAS, Unraid and OpenMediaVault. Have you changed the port? Write it under **Connections**
+- **Open DSM** goes to the login page. MorphyOS finds it by itself for Synology, QNAP, ASUSTOR, UGREEN, TerraMaster, TrueNAS, Unraid and OpenMediaVault. Have you changed the port, and it isn't found? Press **Add its login page** and paste the address
 
 ## Your own look
 

@@ -323,9 +323,8 @@ NAS_WEB = {                                                 # vendor: (what they
 }
 
 
-def web_words(host, port, tls):
+def web_words(host, port, tls, path="/"):
     """The first page a web server shows, in small letters. None when there is no web server."""
-    path = "/"
     try:
         for _ in range(3):
             c = http.client.HTTPSConnection(host, port, timeout=4, context=ssl._create_unverified_context()) if tls else http.client.HTTPConnection(host, port, timeout=4)
@@ -345,6 +344,32 @@ def web_words(host, port, tls):
         return None
 
 
+def nas_says(host):
+    """Ports of the login page, as the NAS tells its neighbours: [(port, secure)]. Many change the usual port, and this is
+    how the programs from the brand find it too: first Bonjour (a Synology tells its port there), then UPnP."""
+    out = []
+    ask = b"\0\1\0\0\0\1\0\0\0\0\0\0" + b"".join(bytes([len(x)]) + x for x in (b"_http", b"_tcp", b"local")) + b"\0\0\x0c\0\1"
+    find = f'M-SEARCH * HTTP/1.1\r\nHOST: {host}:1900\r\nMAN: "ssdp:discover"\r\nMX: 1\r\nST: upnp:rootdevice\r\n\r\n'.encode()
+    for port, data in ((5353, ask), (1900, find)):
+        got = b""
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(1.5)
+            try:
+                s.connect((host, port))                     # only answers from this address are heard
+                s.send(data)
+                for _ in range(4):
+                    got += s.recv(9000) + b"\n"
+            except OSError:
+                pass
+        if port == 5353:
+            out += [(int(p), bool(sec)) for sec, p in re.findall(rb"(secure_)?admin_port=(\d{1,5})", got)]
+        else:
+            for tls, p, path in re.findall(rb"(?i)location:\s*http(s?)://" + re.escape(host.encode()) + rb":(\d{1,5})(/[\x21-\x7e]*)", got)[:2]:
+                text = web_words(host, int(p), bool(tls), path.decode())
+                out += [(int(x[1]), bool(x[0])) for x in re.findall(r"<presentationurl>\s*http(s?)://" + re.escape(host) + r":(\d{1,5})", text or "")]
+    return sorted({(p, t) for p, t in out if 0 < p < 65536}, key=lambda x: not x[1])
+
+
 def nas_web(host, vendor, own=0):
     """(address, vendor) of its login page. The secure one first. vendor is what SNMP said, and may be too vague."""
     def who(text):
@@ -357,12 +382,13 @@ def nas_web(host, vendor, own=0):
     else:                                                   # every brand has its own ports. The ordinary ones come last
         special = [(p, t) for w in NAS_WEB.values() for t, l in ((True, w[1]), (False, w[2])) for p in l if p not in (443, 80)]
         tries = sorted(set(special), key=lambda x: not x[1]) + [(443, True), (80, False)]
-    for port, tls in tries:
+    said = [] if own else nas_says(host)
+    for port, tls in dict.fromkeys(said + tries):
         text = web_words(host, port, tls)
         if text is None:
             continue
         found = known or who(text)
-        if found or own or port in (443, 80):
+        if found or own or (port, tls) in said or port in (443, 80):
             return f"http{'s' if tls else ''}://{host}{'' if port == (443 if tls else 80) else f':{port}'}/", found or vendor
     return "", vendor
 

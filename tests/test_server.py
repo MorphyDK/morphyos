@@ -243,6 +243,13 @@ class Parts(unittest.TestCase):
         finally:
             nas.shutdown()
             nas.server_close()
+        with sources.socket.socket(sources.socket.AF_INET, sources.socket.SOCK_DGRAM) as s:
+            try:
+                s.bind(("127.0.0.1", 5353))
+            except OSError:
+                return                       # something else listens there already
+            home.threading.Thread(target=lambda: s.sendto(b"..vendor=Synology.admin_port=60610.secure_admin_port=60611", s.recvfrom(900)[1]), daemon=True).start()
+            self.assertEqual(sources.nas_says("127.0.0.1"), [(60611, True), (60610, False)])
         names = ("Disk 3", "Drive 3", "sata3", "sdc")
         self.assertEqual({sources.disk_key(n) for n in names}, {("d", 3)})
         self.assertEqual(sources.disk_key("Cache device 1"), sources.disk_key("nvme0n1"))

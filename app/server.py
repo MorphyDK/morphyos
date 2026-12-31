@@ -646,6 +646,30 @@ def find_nas_web(c, vendor, now=False):
     return url, who
 
 
+def set_nas_web(a):
+    """You tell where the login page is: a port, or the whole address from your browser."""
+    text = str(a.get("port") or "").strip()
+    m = re.fullmatch(r"(?:https?://[A-Za-z0-9.\-]{1,253}:)?(\d{1,5})(?:/.*)?", text)
+    port = int(m[1]) if m else 0
+    box = next((b for b in config().get("nas") or [] if b["name"] == a.get("name")), None)
+    if not box:
+        raise No("Unknown NAS")
+    if not 0 < port < 65536:
+        raise No("Write the number after the last colon in its address, like 5001")
+    url, who = src.nas_web(box["host"], next((b.get("vendor") for b in R["nas"] if b["name"] == box["name"]), "") or "", port)
+    if not url:
+        raise No(f"No web page answers on port {port}")
+
+    def go(c):
+        for b in c.get("nas") or []:
+            if b["name"] == box["name"]:
+                b["web"] = port
+    change_config(go)
+    _nas_web[(box["host"], port)] = (time.time(), url, who)
+    with _lock:
+        R["nas"] = [{**b, "web": url, "vendor": who} if b["name"] == box["name"] and b["ok"] else b for b in R["nas"]]
+
+
 def do_nas(cfg):
     boxes = cfg.get("nas") or []
     out = []
@@ -1614,6 +1638,8 @@ class Web(Base):
             kick("do_logos")
         elif what == "bar":
             save_bar(a.get("key"), a.get("on") is True)
+        elif what == "nas/web":
+            set_nas_web(a)
         elif what == "seen":
             change_config(lambda c: c.update(seen=version()))
         elif what == "heard":
