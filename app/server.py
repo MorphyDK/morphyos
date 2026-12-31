@@ -1294,7 +1294,29 @@ class Base(BaseHTTPRequestHandler):
         self.do_GET()
 
 
-class Web(Base):
+class Guide(Base):
+    """The guide for the certificate. The same on http, for a new device, and on https/guide, to read it again."""
+
+    def guide(self, path):
+        if path == "/morphyos.crt":
+            try:
+                with open(tls("ca.crt"), "rb") as fh:
+                    return self.send(fh.read(), "application/x-x509-ca-cert", extra=[("Content-Disposition", 'attachment; filename="morphyos.crt"')])
+            except OSError:
+                return self.json({"error": "The certificate is not ready yet"}, 404)
+        m = re.fullmatch(r"([A-Za-z0-9.\-]{1,253})(:\d{1,5})?", self.headers.get("Host", ""))
+        name, port = m.group(1) if m else self.connection.getsockname()[0], int(config().get("https_port") or 443)
+        url = f"https://{name}{'' if port == 443 else f':{port}'}/"
+        with open(os.path.join(WEB, "welcome.html"), encoding="utf-8") as fh:
+            page = fh.read()
+        why = "" if TLS["ctx"] else "MorphyOS is still starting. " + TLS["error"]
+        page = page.replace("{{URL}}", url).replace("{{WAIT}}", re.sub(r"[<>&\"]", "", why))
+        sha = base64.b64encode(hashlib.sha256(re.search(r"<script>(.*?)</script>", page, re.S).group(1).encode()).digest()).decode()
+        return self.send(page.encode(), "text/html; charset=utf-8",
+                  csp=f"default-src 'none'; script-src 'sha256-{sha}'; style-src 'unsafe-inline'; connect-src {url}; frame-ancestors 'none'; base-uri 'none'")
+
+
+class Web(Guide):
     """https: the desktop."""
 
     def setup(self):
@@ -1319,6 +1341,8 @@ class Web(Base):
             host = self.headers.get("Host", "")
             csp = csp.replace("{WS}", f"wss://{host}" if re.fullmatch(r"[A-Za-z0-9.\-]{1,253}(:\d{1,5})?", host) else "")
             return self.send(page, "text/html; charset=utf-8", csp=csp, keep="no-cache")
+        if path in ("/guide", "/morphyos.crt"):              # nothing secret in them: they are on http too
+            return self.guide(path)
         if path == "/ping":
             return self.send(b"ok", "text/plain", extra=[("Cross-Origin-Resource-Policy", "cross-origin")])
         if path == "/manifest.json":
@@ -1717,29 +1741,12 @@ class Web(Base):
         return self.json({"ok": True})
 
 
-class Welcome(Base):
+class Welcome(Guide):
     """Plain http: never a password here. It only helps you over to https the first time."""
 
     def do_GET(self):
         path = self.path.split("?")[0]
-        if path == "/morphyos.crt":
-            try:
-                with open(tls("ca.crt"), "rb") as fh:
-                    return self.send(fh.read(), "application/x-x509-ca-cert", extra=[("Content-Disposition", 'attachment; filename="morphyos.crt"')])
-            except OSError:
-                return self.json({"error": "The certificate is not ready yet"}, 404)
-        if path != "/":
-            return self.json({"error": "Not found"}, 404)
-        m = re.fullmatch(r"([A-Za-z0-9.\-]{1,253})(:\d{1,5})?", self.headers.get("Host", ""))
-        name, port = m.group(1) if m else self.connection.getsockname()[0], int(config().get("https_port") or 443)
-        url = f"https://{name}{'' if port == 443 else f':{port}'}/"
-        with open(os.path.join(WEB, "welcome.html"), encoding="utf-8") as fh:
-            page = fh.read()
-        why = "" if TLS["ctx"] else "MorphyOS is still starting. " + TLS["error"]
-        page = page.replace("{{URL}}", url).replace("{{WAIT}}", re.sub(r"[<>&\"]", "", why))
-        sha = base64.b64encode(hashlib.sha256(re.search(r"<script>(.*?)</script>", page, re.S).group(1).encode()).digest()).decode()
-        self.send(page.encode(), "text/html; charset=utf-8",
-                  csp=f"default-src 'none'; script-src 'sha256-{sha}'; style-src 'unsafe-inline'; connect-src {url}; frame-ancestors 'none'; base-uri 'none'")
+        return self.guide(path) if path in ("/", "/guide", "/morphyos.crt") else self.json({"error": "Not found"}, 404)
 
 
 def serve(bind, http_port, https_port):

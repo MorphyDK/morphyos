@@ -81,6 +81,11 @@ class Page(unittest.TestCase):
             self.assertLessEqual(tab.evaluate("document.documentElement.scrollWidth"), 390)
             if PICTURES:
                 tab.screenshot(path=os.path.join(PICTURES, f"guide-{part}.png"), full_page=True)
+        read = self.browser.new_context(ignore_https_errors=True).new_page()
+        read.goto(f"https://127.0.0.1:{HTTPS}/guide")
+        read.wait_for_timeout(1500)
+        self.assertIn("This is the guide", read.inner_text("#msg"))
+        self.assertTrue(read.url.endswith("/guide"))
         tab.route("**/ping", lambda r: r.fulfill(status=200, body="{}"))
         tab.wait_for_selector("#ok:not([hidden])")
 

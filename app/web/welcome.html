@@ -83,7 +83,7 @@ document.querySelectorAll("[data-t]").forEach(e=>e.onclick=()=>show(e.dataset.t)
 show(/iPhone|iPad/.test(a)||/Macintosh/.test(a)&&navigator.maxTouchPoints>1?"ios":/Android/.test(a)?"and":/Windows/.test(a)?"win":"mac");
 const t=()=>fetch(u+"ping",{mode:"no-cors",cache:"no-store"}).then(()=>{if(!n)return location.replace(u);q("#all").hidden=true;q("#ok").hidden=false;scrollTo(0,0);setTimeout(()=>location.replace(u),2500)})
 .catch(()=>{m.textContent="This device doesn't know MorphyOS yet. "+(n>40?"Done with all the steps? Close the browser completely, and open this page again.":"Choose one of these:");if(++n<1200)setTimeout(t,3000)});
-if(location.hash==="#guide")m.textContent="This is the guide. Choose the kind of device:";else t()}
+if(location.pathname==="/guide"||location.hash==="#guide")m.textContent="This is the guide. Choose the kind of device:";else t()}
 </script>
 </body>
 </html>
