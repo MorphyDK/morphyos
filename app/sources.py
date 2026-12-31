@@ -177,6 +177,37 @@ def ups_read(host, port, community, version):
     }
 
 
+_XUPS = "1.3.6.1.4.1.534.1."                                 # Eaton's own part
+MORE_OIDS = {"minVolt": _UPS_BASE + "2.5.0", "outVolt": _UPS_BASE + "4.4.1.2.1", "outAmp": _UPS_BASE + "4.4.1.3.1", "inHz": _UPS_BASE + "3.3.1.2.1",
+             "va": _UPS_BASE + "9.5.0", "max": _UPS_BASE + "9.6.0", "test": _UPS_BASE + "7.3.0", "soft": _UPS_BASE + "1.3.0",
+             "abm": _XUPS + "2.5.0", "replaced": _XUPS + "2.6.0", "failed": _XUPS + "2.7.0", "aged": _XUPS + "2.9.0", "room": _XUPS + "6.1.0", "etest": _XUPS + "8.2.0"}
+
+
+def ups_more(host, port, community, version):
+    """What only changes slowly: the battery, the power from the wall, and what the UPS can deliver. What it doesn't know is left out."""
+    v = {}
+    for part in (list(MORE_OIDS.items())[:8], list(MORE_OIDS.items())[8:]):
+        try:
+            raw = snmp_get(host, port, community, version, [o for _, o in part])
+        except LookupError:                                 # SNMP v1 refuses them all when one is missing
+            raw = {}
+            for _, o in part:
+                try:
+                    raw.update(snmp_get(host, port, community, version, [o], retries=0))
+                except (LookupError, OSError):
+                    pass
+        except OSError:
+            continue
+        v.update({k: raw.get(o) for k, o in part})
+    num = lambda k, by=1, top=10 ** 6: round(v[k] / by, 1) if isinstance(v.get(k), int) and 0 < v[k] < top else None
+    test = {1: "passed", 2: "warning", 3: "failed"}.get(v.get("test")) or {2: "passed", 3: "failed"}.get(v.get("etest"))
+    out = {"batVolt": num("minVolt", 10), "outVolt": num("outVolt"), "outAmp": num("outAmp", 10), "hz": num("inHz", 10), "va": num("va"), "max": num("max"),
+           "test": test, "soft": str(v.get("soft") or "").strip()[:40], "replaced": str(v.get("replaced") or "").strip()[:20], "room": num("room", 1, 90),
+           "state": {1: "Charging", 2: "In use", 3: "Fully charged", 4: "Resting", 7: "Being tested", 8: "Needs a check"}.get(v.get("abm")),
+           "worn": v.get("failed") == 1 or v.get("aged") == 1}
+    return {k: x for k, x in out.items() if x not in (None, "", False)}
+
+
 # ---------------------------------------------------------------- NAS (Synology in full, others the standard part)
 
 _SYN = "1.3.6.1.4.1.6574."
@@ -789,7 +820,10 @@ def pve_machines(cfg):
                "agent": agent_on(c), "onboot": str(c.get("onboot", "0")) == "1", "lock": r.get("lock")} for r, c in zip(res, confs)]
     mem = ns.get("memory") or {}
     return {"name": node, "cpu": (ns.get("cpu") or 0) * 100, "mem": 100 * (mem.get("used") or 0) / (mem.get("total") or 1),
-            "uptime": ns.get("uptime") or 0, "version": str(ns.get("pveversion") or "").split("/")[1:2]}, sorted(guests, key=lambda g: g["id"])
+            "uptime": ns.get("uptime") or 0, "version": str(ns.get("pveversion") or "").split("/")[1:2],
+            "used": mem.get("used") or 0, "total": mem.get("total") or 0, "model": re.sub(r"\((R|TM)\)", "", str((ns.get("cpuinfo") or {}).get("model") or ""))[:60],
+            "threads": (ns.get("cpuinfo") or {}).get("cpus") or 0, "load": str((ns.get("loadavg") or [""])[0])[:8],
+            "kernel": str((ns.get("current-kernel") or {}).get("release") or "")[:40]}, sorted(guests, key=lambda g: g["id"])
 
 
 def pve_ips(cfg, node, guests):
@@ -804,7 +838,9 @@ def pve_storage(cfg, node):
 
 
 def pve_disks(cfg, node):
-    return [{"name": str(r.get("model") or r.get("devpath") or "Disk")[:60], "health": str(r.get("health") or "UNKNOWN")}
+    return [{"name": str(r.get("model") or r.get("devpath") or "Disk")[:60], "health": str(r.get("health") or "UNKNOWN"),
+             "type": str(r.get("type") or "")[:10], "size": r.get("size") if isinstance(r.get("size"), int) else 0,
+             "left": r["wearout"] if isinstance(r.get("wearout"), int) and 0 <= r["wearout"] <= 100 else None}
             for r in pve_get(cfg, f"/nodes/{node}/disks/list", timeout=30) or []]
 
 

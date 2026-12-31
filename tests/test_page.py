@@ -58,6 +58,9 @@ class Page(unittest.TestCase):
             self.assertTrue(tab.inner_text(".win.act .wb").strip(), name)
             self.assertLessEqual(tab.evaluate("document.documentElement.scrollWidth"), SIZES[size][0], f"{name} is too wide")
             tab.locator(".win.act .home" if size == "phone" else ".win.act [aria-label=Close]").click()
+        tab.click("[data-box=proxmox] .ring")
+        tab.wait_for_selector(".win.act .pts")
+        self.assertIn("local", tab.inner_text(".win.act .wb"))
         self.assertEqual(self.errors, [])
 
     def test_1_computer(self):

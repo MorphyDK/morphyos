@@ -109,6 +109,10 @@ Press **Screen** on a virtual machine, or right click on its icon. The first tim
 - If you log in on a black screen, type `exit` before you close the window. Otherwise it is still logged in the next time
 - There is no sound. If you want that, right click on the icon and get a **File for Remote Desktop**, when the machine has it turned on
 
+## Power
+
+What your homelab uses now, in a day and in a month, and how the battery is doing. Press **Add a price** to see what it costs. A month is a guess from the hours MorphyOS has seen, so it gets better after some days. What you can see depends on your UPS.
+
 ## Storage
 
 - **The disks turn and the arms move.** On a Synology they follow how busy each disk was in the last minute. For other brands it is only for fun. Turn it off in Settings, **Enable animations**

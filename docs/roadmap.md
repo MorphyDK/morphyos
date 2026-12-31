@@ -18,7 +18,6 @@ The things that make it safe to lean on.
 - **Docker:** which programs run in the containers, and which have a new version
 - **More than one Proxmox host** on the same desktop
 - **Wake up:** turn on a NAS or a computer from its icon
-- **What does it cost?** The power your homelab uses, with the price of the hour
 - **Certificates** that soon run out
 - **The way out:** when the internet was gone, and for how long
 - **A diary:** a small note on each machine. What is it, and why did I set it up like that?

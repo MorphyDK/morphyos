@@ -539,6 +539,9 @@ def _snmp(read, c):
         return {"ok": False, "error": str(exc)[:200] or exc.__class__.__name__}
 
 
+_more = {"t": 0, "host": "", "x": {}}
+
+
 def do_ups(cfg):
     c = cfg.get("ups")
     if not c:
@@ -547,6 +550,11 @@ def do_ups(cfg):
         return
     r = _snmp(src.ups_read, c)
     r["at"] = now_()
+    if r["ok"]:
+        if time.time() - _more["t"] > 60 or _more["host"] != c["host"]:
+            x = _snmp(src.ups_more, c)
+            _more.update(t=time.time(), host=c["host"], x=x if "error" not in x else {})
+        r["more"] = _more["x"]
     with _lock:
         R["ups"] = r
         if r["ok"]:
@@ -753,11 +761,33 @@ def power_rows():
     return _power["rows"]
 
 
+def power_view(cfg):
+    """How much it has used, in kWh. Hours that MorphyOS did not see are guessed from the others."""
+    rows = [r for r in power_rows() if r.get("n")]
+    avg = lambda hours: (lambda l: sum(l) / len(l) if l else None)([r["sum"] / r["n"] for r in rows if r["h"] > now_() // 3600 - hours])
+    day, month, p, seen = avg(24), avg(24 * 30), cfg.get("kwh") or {}, len(rows)
+    by = {r["h"]: r for r in rows}
+    h = now_() // 3600
+    return {"day": round(day * 24 / 1000, 1) if day else None, "month": round(month * 730 / 1000) if month and seen >= 12 else None, "seen": seen,
+            "week": [round(by[x]["sum"] / by[x]["n"]) if x in by else None for x in range(h - 167, h + 1)], "h": h,
+            "price": p.get("price"), "cur": p.get("cur") or ""}
+
+
+def save_price(a):
+    text = str(a.get("price") or "").strip().replace(",", ".")
+    if not text:
+        return change_config(lambda c: c.pop("kwh", None))
+    if not re.fullmatch(r"\d{1,5}(\.\d{1,4})?", text):
+        raise No("Write the price like 2.50")
+    cur = clean_name(a.get("cur"), 6)
+    return change_config(lambda c: c.update(kwh={"price": float(text), "cur": cur}))
+
+
 def power_note(r):
     rows, h = power_rows(), now_() // 3600
     if not rows or rows[-1]["h"] != h:
         rows.append({"h": h, "sum": 0, "n": 0, "cut": False})
-        del rows[:-25]
+        del rows[:-24 * 62]                  # two months, to see what a month uses
         write_json("power.json", rows)
     if isinstance(r.get("watts"), int):
         rows[-1]["sum"] += r["watts"]
@@ -1038,12 +1068,14 @@ def build(cfg):
                              {"logo": logo_for(v["name"], v.get("logo")), "on": None if v["id"] not in R["svc"] else R["svc"][v["id"]] is not None} for v in cfg.get("services") or []],
                  "setup": pve_ready(cfg), "host": node["name"] if node else "", "pveurl": cfg.get("pve_url") or "", "screen": bool(cfg.get("screen")), "err": R["err"],
                 "pve": node and {"apt": R["host"], "cpu": round(node["cpu"], 1), "mem": round(node["mem"], 1), "up": node["uptime"], "ver": (node["version"] or [""])[0],
+                                 **{k: node.get(k) for k in ("used", "total", "model", "threads", "load", "kernel")}, "disks": R["disks"],
                                  "disk": round(100 * sum(s["used"] for s in local) / (sum(s["total"] for s in local) or 1), 1) if local else None},
                 "guests": guests, "wrong": wrong, "bk": bk, "events": list(reversed(_h["events"][-200:])),
-                "storage": [{k: s[k] for k in ("name", "type", "used", "total")} for s in R["storage"]],
+                "storage": [{k: s[k] for k in ("name", "type", "used", "total", "shared")} for s in R["storage"]],
                 "ups": u and ({"ok": False, "error": u["error"]} if not u["ok"] else
                               {"ok": True, "pct": u["charge"], "min": u["minutes"], "load": u["load"], "w": u["watts"],
-                               "bat": u["onBattery"], "hours": [[round(rows[x]["sum"] / rows[x]["n"]) if x in rows and rows[x]["n"] else None, bool(x in rows and rows[x]["cut"])]
+                               "bat": u["onBattery"], "volt": u.get("inVolt"), "temp": u.get("temp"), "health": u.get("battery"), "source": u.get("source"),
+                               "name": u["model"] if u["maker"].lower() in u["model"].lower() else f"{u['maker']} {u['model']}".strip(), "more": u.get("more") or {}, "use": power_view(cfg), "hours": [[round(rows[x]["sum"] / rows[x]["n"]) if x in rows and rows[x]["n"] else None, bool(x in rows and rows[x]["cut"])]
                                                                 for x in range(h - 23, h + 1)]}),
                 "plex": plex_view(cfg),
                 "pihole": R["pihole"] and {**R["pihole"], "web": f"http{'' if cfg['pihole'].get('plain') else 's'}://{cfg['pihole']['host']}:{cfg['pihole']['port']}/admin/" if cfg.get("pihole") else ""},
@@ -1094,7 +1126,7 @@ def every(sec, fn, first=0):
 
 def start_readings():
     for sec, fn, first in ((10, do_pve, 0), (10, do_ups, 0), (60, do_nas, 0), (60, do_pbs, 0), (5, build, 1),
-                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (600, do_host, 6), (3, do_plex, 2), (30, do_pihole, 2), (30, do_services, 1), (21600, do_latest, 20), (21600, do_logos, 4), (600, do_updates, 25), (86400, do_old, 60), (60, do_phone, 5)):
+                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (600, do_host, 6), (3, do_plex, 2), (30, do_pihole, 2), (30, do_services, 1), (3600, do_latest, 20), (21600, do_logos, 4), (600, do_updates, 25), (86400, do_old, 60), (60, do_phone, 5)):
         every(sec, fn, first)
 
 
@@ -1502,6 +1534,9 @@ class Web(Base):
         """Where you are logged in."""
         ip, extra = self.client_address[0], []
         if what == "here":                   # a desktop on the Dock or the Home Screen calls itself the same as the browser
+            if time.time() - _asked["t"] > 600:                  # somebody just opened the desktop: is there a newer version?
+                _asked["t"] = time.time()
+                kick("do_latest")
             device_seen(self.token(), self.who(), trusted_mark(config().get("totp"), self.token(DEVICE)), a.get("app") is True)
             return self.json({"ok": True})
         if what == "out":
@@ -1638,6 +1673,8 @@ class Web(Base):
             kick("do_logos")
         elif what == "bar":
             save_bar(a.get("key"), a.get("on") is True)
+        elif what == "power/price":
+            save_price(a)
         elif what == "nas/web":
             set_nas_web(a)
         elif what == "seen":

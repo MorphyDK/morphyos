@@ -113,7 +113,7 @@ def check(p, version):
                 del files[n]
     except (KeyError, ValueError, TypeError):
         raise bad from None
-    if not isinstance(cfg, dict) or any(not isinstance(cfg.get(k) or {}, dict) for k in ("updates", "machines", "look", "ups", "pbs", "pihole", "screen", "phone")) or \
+    if not isinstance(cfg, dict) or any(not isinstance(cfg.get(k) or {}, dict) for k in ("updates", "machines", "look", "ups", "pbs", "pihole", "screen", "phone", "kwh")) or \
             any(not isinstance(cfg.get(k) or [], list) for k in ("nas", "services", "hidden")):
         raise bad
     ip = r"\d{1,3}(\.\d{1,3}){3}"
