@@ -52,6 +52,7 @@ Know it when a machine stops, the power goes, a backup fails, a disk is in troub
 
 ## Signs on the desktop
 
+- **A small arrow** in the corner of an icon: a service, which is a shortcut to a web page. No arrow: a machine or a NAS
 - **Red number** on an icon: updates that are waiting
 - **Yellow number with a play sign** on Plex: how many are watching
 - **The bell:** what happened last. A blue dot means that there is something new. You can pause the small messages there
