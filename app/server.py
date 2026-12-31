@@ -633,13 +633,26 @@ def newer():
     return R["latest"] if key(R["latest"]) > key(version()) else ""
 
 
+_nas_web = {}                                # address -> (when, web page, vendor)
+
+
+def find_nas_web(c, vendor, now=False):
+    """Its login page. Looked for again every hour, and every ten minutes as long as it isn't found."""
+    key = (c["host"], c.get("web") or 0)
+    t, url, who = _nas_web.get(key, (0, "", vendor))
+    if now or time.time() - t > (3600 if url else 600) or url and not port_open(*url_host(url)):
+        url, who = src.nas_web(c["host"], vendor, c.get("web") or 0)
+        _nas_web[key] = (time.time(), url, who)
+    return url, who
+
+
 def do_nas(cfg):
     boxes = cfg.get("nas") or []
     out = []
     for c in boxes:
         r, web = _snmp(src.nas_read, c), None
-        if r["ok"]:                          # its own web page: the port from the setup, otherwise the usual ones
-            web = next((f"{'http' if p in (80, 5000) else 'https'}://{c['host']}:{p}/" for p in ([c["web"]] if c.get("web") else [5001, 5000]) if port_open(c["host"], p)), None)
+        if r["ok"]:
+            web, r["vendor"] = find_nas_web(c, r.get("vendor") or "")
         out.append({**r, "name": c["name"], "always": bool(c.get("always")), "web": web})
     with _lock:
         R["nas"] = out
@@ -1013,8 +1026,8 @@ def build(cfg):
                 "bar": bar(cfg), "heard": cfg["heard"] if type(cfg.get("heard")) is int else 0,
                 "nas": [{"name": b["name"], "ok": False, "always": b["always"], "error": b["error"], "logo": logo_for(b["name"])} if not b["ok"] else
                         {"name": b["name"], "ok": True, "model": b["model"], "logo": logo_for(b["model"] or "") or logo_for(b["name"]), "temp": b["temp"], "generic": bool(b.get("generic")),
-                         "used": nas_space(b)[0], "total": nas_space(b)[1], "web": b.get("web"),
-                         "disks": [[d["name"], d["status"], d["model"][:40], d["temp"] if isinstance(d["temp"], int) else 0] for d in b["disks"]]} for b in R["nas"]]}
+                         "used": nas_space(b)[0], "total": nas_space(b)[1], "web": b.get("web"), "os": src.NAS_WEB[b["vendor"]][0] if b.get("vendor") in src.NAS_WEB else "",
+                         "disks": [[d["name"], d["status"], d["model"][:40], d["temp"] if isinstance(d["temp"], int) else 0, d.get("busy")] for d in b["disks"]]} for b in R["nas"]]}
         _page.update(body=json.dumps(data, ensure_ascii=False).encode(), at=now)
 
 
@@ -1146,7 +1159,7 @@ FILES = {"/wallpapers/aurora.jpg": "image/jpeg", "/wallpapers/dusk.jpg": "image/
          "/fonts/onest.woff2": "font/woff2", "/fonts/onest-ext.woff2": "font/woff2", "/fonts/jetbrains-mono.woff2": "font/woff2",
          "/icon.png": "image/png", "/lib/xterm.js": "text/javascript", "/lib/addon-fit.js": "text/javascript", "/lib/xterm.css": "text/css", "/lib/novnc.js": "text/javascript", "/pictures/cpu.webp": "image/webp", "/pictures/ram.webp": "image/webp",
          "/pictures/bolt.webp": "image/webp", "/pictures/house.webp": "image/webp",
-         "/pictures/house-dark.webp": "image/webp", "/pictures/server.webp": "image/webp", "/pictures/satellite.webp": "image/webp", "/pictures/safe.webp": "image/webp", "/wallpapers/drives/hdd.webp": "image/webp", "/wallpapers/drives/nvme.webp": "image/webp"}
+         "/pictures/house-dark.webp": "image/webp", "/pictures/server.webp": "image/webp", "/pictures/satellite.webp": "image/webp", "/pictures/safe.webp": "image/webp", "/wallpapers/drives/hdd.webp": "image/webp", "/wallpapers/drives/hdd-base.webp": "image/webp", "/wallpapers/drives/hdd-arm.webp": "image/webp", "/wallpapers/drives/hdd-hub.webp": "image/webp", "/wallpapers/drives/nvme.webp": "image/webp"}
 MANIFEST = json.dumps({"name": "MorphyOS", "short_name": "MorphyOS", "start_url": "/", "display": "standalone", "background_color": "#07101f",
                        "theme_color": "#07101f", "icons": [{"src": "/icon.png", "sizes": "512x512", "type": "image/png"}]}).encode()
 _html = {}
@@ -1837,7 +1850,8 @@ def connect_nas(a):
     box = {"name": name, "host": host, "port": port, "community": com, "ver": ver, "always": a.get("always") in (True, "yes"),
            "web": int(web) if re.fullmatch(r"[1-9]\d{0,4}", web) and int(web) < 65536 else 0}
     change_config(lambda x: x.update(nas=([b for b in x.get("nas") or [] if b["name"] != name and (b["host"], b["port"]) != (host, port)] + [box])[-8:]))
-    return f"Connected: {name}, {r['model']}"
+    url, who = find_nas_web(box, r.get("vendor") or "", now=True)
+    return f"Connected: {name}, {r['model']}" + (f". Found {src.NAS_WEB[who][0]} too" if url and who in src.NAS_WEB else "")
 
 
 def plex_key():

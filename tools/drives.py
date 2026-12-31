@@ -1,8 +1,10 @@
 """Models and renders the two drive pictures (hard disk and M.2 stick) with Blender.
-    pip install bpy ; python3 drives.py hdd|nvme out.png HEIGHT SAMPLES"""
+    pip install bpy ; python3 drives.py hdd|hdd-base|hdd-arm|nvme out.png HEIGHT SAMPLES
+hdd-base has no arm and hdd-arm is only the arm, so that the page can move it. Prints where the arm and the hub turn."""
 import sys, math, bpy
 from mathutils import Vector
 what, out, H, SPP = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+what, _, part = what.partition("-")
 bpy.ops.wm.read_factory_settings(use_empty=True)
 S = bpy.context.scene
 
@@ -79,6 +81,7 @@ if what == "hdd":
     # the arm: from the pivot in towards the middle of the disk
     tx, ty = -1.75, .15; a = math.atan2(ty - py, tx - px); L = math.hypot(tx - px, ty - py)
     R = lambda u, v: (px + u * math.cos(a) - v * math.sin(a), py + u * math.sin(a) + v * math.cos(a))
+    before = set(S.collection.all_objects)
     for z in (1.62, 2.06):
         o = poly([R(*q) for q in ((0, .72), (.9, .62), (L * .62, .26), (L * .7, .22), (L * .7, -.22), (L * .62, -.26), (.9, -.62), (0, -.72))], z, .13, arm, .03)
         for u, r in ((1.55, .27), (2.35, .19)):
@@ -86,6 +89,7 @@ if what == "hdd":
         poly([R(*q) for q in ((L * .66, .15), (L * .97, .06), (L * .97, -.06), (L * .66, -.15))], z + .03, .035, steel, .01)
         poly([R(*q) for q in ((L * .955, .12), (L * 1.015, .12), (L * 1.015, -.12), (L * .955, -.12))], z - .03, .07, dark, .01)
     cyl(px, py, .5, .78, 1.75, arm, .05); cyl(px, py, 2.22, .5, .1, hubm, .03); torx(px, py, 2.3, .24)
+    moving = {o for o in set(S.collection.all_objects) - before if not o.hide_render}
     # coil and magnet
     b0 = math.degrees(a) + 180
     poly(arc(px, py, 1.0, 2.75, b0 - 44, b0 + 2), 1.45, .2, cop, .05)
@@ -148,6 +152,13 @@ g = n.new("ShaderNodeTexGradient"); tc = n.new("ShaderNodeTexCoord"); mp = n.new
 r = n.new("ShaderNodeValToRGB"); r.color_ramp.elements[0].color = (.02, .035, .06, 1); r.color_ramp.elements[1].color = (.95, .97, 1, 1); e = r.color_ramp.elements.new(.55); e.color = (.20, .23, .28, 1)
 l.new(tc.outputs["Generated"], mp.inputs[0]); l.new(mp.outputs[0], g.inputs[0]); l.new(g.outputs[0], r.inputs[0]); l.new(r.outputs[0], next(x for x in n if x.type == "BACKGROUND").inputs[0])
 
+if part:
+    for o in S.collection.all_objects:
+        if o.type in ("MESH", "CURVE") and (o in moving) == (part == "base"): o.hide_render = True
+    from bpy_extras.object_utils import world_to_camera_view as see
+    S.render.resolution_y = H; S.render.resolution_x = round(H * asp); bpy.context.view_layer.update()
+    for name, p in (("arm", (px, py, 2.1)), ("hub", (0, cy, 2.36)), ("hub edge", (1.12, cy, 2.36)), ("disk", (0, cy, 2.01)), ("disk edge", (4.72, cy, 2.01)), ("disk top", (0, cy + 4.72, 2.01))):
+        v = see(S, co, Vector(p)); print("TURN", name, round(v.x * 100, 2), round(100 - v.y * 100, 2))
 S.render.engine = "CYCLES"; C = S.cycles; C.device = "CPU"; C.samples = SPP; C.use_denoising = True; C.max_bounces = 8; C.sample_clamp_indirect = 6
 S.render.film_transparent = True; S.render.resolution_y = H; S.render.resolution_x = round(H * asp); S.render.resolution_percentage = 100
 S.view_settings.view_transform = "AgX"; S.view_settings.look = "AgX - Medium High Contrast"; S.view_settings.exposure = -.1

@@ -202,6 +202,29 @@ def _table(rows, base):
             t.setdefault(rest[1], {})[int(rest[0])] = val
     return t
 
+
+
+def disk_key(name):
+    """'Disk 3', 'sata3' and 'sdc' are the same disk. So are 'Cache device 1' and 'nvme0n1'."""
+    n = name.lower()
+    m = re.fullmatch(r"nvme(\d+)n1", n)
+    if m:
+        return "m", int(m[1]) + 1
+    m = re.fullmatch(r"sd([a-z])", n)
+    if m:
+        return "d", ord(m[1]) - 96
+    m = re.search(r"(\d+)$", n)
+    return ("m" if re.search(r"cache|m\.2|nvme", n) else "d", int(m[1])) if m else None
+
+
+def disk_load(host, port, community, version):
+    """How busy each disk was in the last minute, in percent (SYNOLOGY-STORAGEIO-MIB)."""
+    base = _SYN + "101.1.1"
+    names = {o.rsplit(".", 1)[1]: v for o, v in snmp_walk(host, port, community, version, base + ".2", limit=40)}
+    load = {o.rsplit(".", 1)[1]: v for o, v in snmp_walk(host, port, community, version, base + ".9", limit=40)} if names else {}
+    return {disk_key(str(names[i])): v for i, v in load.items() if i in names and isinstance(v, int) and 0 <= v <= 100}
+
+
 def syno_read(host, port, community, version):
     raw = {}
     try:
@@ -218,14 +241,20 @@ def syno_read(host, port, community, version):
     dbase, rbase = _SYN + "2.1.1", _SYN + "3.1.1"
     disks = _table(snmp_walk(host, port, community, version, dbase), dbase)
     raids = _table(snmp_walk(host, port, community, version, rbase), rbase)
+    busy = {}
+    try:
+        busy = disk_load(host, port, community, version)
+    except (OSError, LookupError, ValueError):              # only for show: never a reason to lose the rest
+        pass
     return {
-        "ok": True, "model": v["model"] or "Synology", "dsm": v["dsm"] or "", "temp": v["temp"],
+        "ok": True, "vendor": "Synology", "model": v["model"] or "Synology", "dsm": v["dsm"] or "", "temp": v["temp"],
         "status": "normal" if v["status"] == 1 else "failed" if v["status"] == 2 else "unknown",
         "power": "normal" if v["power"] in (1, None) else "failed",
         "fans": "normal" if all(x in (1, None) for x in (v["fan"], v["cpuFan"])) else "failed",
         "upgrade": v["upgrade"] == 1,
         "disks": [{"name": str(c.get(2) or f"Disk {i}"), "model": str(c.get(3) or "").strip(),
-                   "status": DISK_STATUS.get(c.get(5), "unknown"), "temp": c.get(6)}
+                   "status": DISK_STATUS.get(c.get(5), "unknown"), "temp": c.get(6),
+                   "busy": busy.get(disk_key(str(c.get(2) or f"Disk {i}")))}
                   for i, c in sorted(disks.items(), key=lambda x: int(x[0]))][:24],
         "pools": [{"name": str(c.get(2) or f"Pool {i}"), "status": RAID_STATUS.get(c.get(3), "unknown"),
                    "free": c.get(4), "total": c.get(5)}
@@ -278,6 +307,64 @@ def nas_read(host, port, community, version):
         if "does not look like a Synology" not in str(exc):
             raise
     return generic_nas_read(host, port, community, version)
+
+
+# The web page of the NAS: which system it is, and where to log in. Only its own address is asked.
+
+NAS_WEB = {                                                 # vendor: (what they call the system, ports with https, ports without, words on the page)
+    "Synology": ("DSM", (5001,), (5000,), ("synology", "diskstation")),
+    "QNAP": ("QTS", (443, 5001), (8080,), ("qnap", "quts", "/cgi-bin/qts")),
+    "ASUSTOR": ("ADM", (8001,), (8000,), ("asustor",)),
+    "UGREEN": ("UGOS", (9443,), (9999,), ("ugreen", "ugos")),
+    "TerraMaster": ("TOS", (5443,), (8181,), ("terramaster",)),
+    "TrueNAS": ("TrueNAS", (443,), (80,), ("truenas", "freenas")),
+    "Unraid": ("Unraid", (443,), (80,), ("unraid",)),
+    "OpenMediaVault": ("OpenMediaVault", (443,), (80,), ("openmediavault",)),
+}
+
+
+def web_words(host, port, tls):
+    """The first page a web server shows, in small letters. None when there is no web server."""
+    path = "/"
+    try:
+        for _ in range(3):
+            c = http.client.HTTPSConnection(host, port, timeout=4, context=ssl._create_unverified_context()) if tls else http.client.HTTPConnection(host, port, timeout=4)
+            try:
+                c.request("GET", path, headers={"User-Agent": "MorphyOS"})
+                r = c.getresponse()
+                body, to = r.read(80_000), r.headers.get("Location") or ""
+            finally:
+                c.close()
+            u = urllib.parse.urlsplit(to)
+            if r.status in (301, 302, 303, 307, 308) and u.path and u.scheme in ("", "https" if tls else "http") and (not u.netloc or u.hostname == host and (u.port or (443 if tls else 80)) == port):
+                path = urllib.parse.quote(u.path if u.path.startswith("/") else "/" + u.path, safe="/%:@-._~!$&'()*+,;=")
+                continue
+            break
+        return " ".join((body.decode("utf-8", "replace"), str(r.headers.get("Server") or ""), to)).lower() if r.status < 500 else None
+    except (OSError, http.client.HTTPException, ValueError):
+        return None
+
+
+def nas_web(host, vendor, own=0):
+    """(address, vendor) of its login page. The secure one first. vendor is what SNMP said, and may be too vague."""
+    def who(text):
+        return next((v for v, w in NAS_WEB.items() if any(x in text for x in w[3])), "")
+    known = vendor if vendor in NAS_WEB else ""
+    if own:
+        tries = [(own, True), (own, False)]
+    elif known:
+        tries = [(p, True) for p in NAS_WEB[known][1]] + [(p, False) for p in NAS_WEB[known][2]]
+    else:                                                   # every brand has its own ports. The ordinary ones come last
+        special = [(p, t) for w in NAS_WEB.values() for t, l in ((True, w[1]), (False, w[2])) for p in l if p not in (443, 80)]
+        tries = sorted(set(special), key=lambda x: not x[1]) + [(443, True), (80, False)]
+    for port, tls in tries:
+        text = web_words(host, port, tls)
+        if text is None:
+            continue
+        found = known or who(text)
+        if found or own or port in (443, 80):
+            return f"http{'s' if tls else ''}://{host}{'' if port == (443 if tls else 80) else f':{port}'}/", found or vendor
+    return "", vendor
 
 
 # ---------------------------------------------------------------- Proxmox

@@ -216,6 +216,37 @@ class Parts(unittest.TestCase):
             with self.assertRaises(ValueError):
                 backup.unlock(bad, pw)
 
+    def test_nas_page(self):
+        """The login page of a NAS is found, and so is which brand it is"""
+        import sources
+        said = {"text": "<title>Synology DiskStation</title>"}
+
+        class Nas(home.BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_GET(self):
+                self.send_response(302 if "to" in said and self.path == "/" else 200)
+                if "to" in said:
+                    self.send_header("Location", said["to"])
+                self.end_headers()
+                self.wfile.write(said["text"].encode())
+        nas = home.Quiet(("127.0.0.1", 18009), Nas)
+        home.threading.Thread(target=nas.serve_forever, daemon=True).start()
+        try:
+            here = "http://127.0.0.1:18009/"
+            self.assertEqual(sources.nas_web("127.0.0.1", "Linux", 18009), (here, "Synology"))
+            said.update(text="<title>UGREEN NAS</title>", to="/desktop/")
+            self.assertEqual(sources.nas_web("127.0.0.1", "NAS", 18009), (here, "UGREEN"))
+            said.update(text="nothing", to="http://192.0.2.1/elsewhere")
+            self.assertEqual(sources.nas_web("127.0.0.1", "ASUSTOR", 18009), (here, "ASUSTOR"))
+        finally:
+            nas.shutdown()
+            nas.server_close()
+        names = ("Disk 3", "Drive 3", "sata3", "sdc")
+        self.assertEqual({sources.disk_key(n) for n in names}, {("d", 3)})
+        self.assertEqual(sources.disk_key("Cache device 1"), sources.disk_key("nvme0n1"))
+
     def test_versions(self):
         """The version, the news and the script for the machines agree with each other"""
         root = os.path.join(home.HERE, "..")

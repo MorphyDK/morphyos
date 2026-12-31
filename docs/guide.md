@@ -109,6 +109,12 @@ Press **Screen** on a virtual machine, or right click on its icon. The first tim
 - If you log in on a black screen, type `exit` before you close the window. Otherwise it is still logged in the next time
 - There is no sound. If you want that, right click on the icon and get a **File for Remote Desktop**, when the machine has it turned on
 
+## Storage
+
+- **The disks turn and the arms move.** On a Synology they follow how busy each disk was in the last minute. For other brands it is only for fun. Turn it off in Settings, **Enable animations**
+- **Click on a disk** for its health, model and temperature
+- **Open DSM** goes to the login page. MorphyOS finds it by itself for Synology, QNAP, ASUSTOR, UGREEN, TerraMaster, TrueNAS, Unraid and OpenMediaVault. Have you changed the port? Write it under **Connections**
+
 ## Your own look
 
 ![Clear glass](glass.jpg)
