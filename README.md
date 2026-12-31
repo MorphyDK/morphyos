@@ -65,12 +65,13 @@ MorphyOS starts with a key that can only read. Everything more than that is **so
 
 - **Nothing on the Proxmox host.** The scripts refuse to run there
 - **Your password again** before connections are changed, and before a terminal, a screen or a backup is opened
+- **Two-factor login:** a code from an app on your phone, besides the password. Turn it on under **Name and password**
 - **Only https**, and five wrong passwords lock the login. The history tells you if somebody tried
 - **Easy to remove:** press **Stop updating**, and MorphyOS cleans up on the machine by itself
 - **You can check it all.** Every script is in [`machines/`](machines), and [docs/safety.md](docs/safety.md) shows each file, what it does and how to remove it by hand
 
 > [!IMPORTANT]
-> **Keep MorphyOS at home.** Don't open it to the internet. It holds keys to your machines, and it has no two-factor login yet. Away from home, use a VPN such as WireGuard.
+> **Keep MorphyOS at home.** Don't open it to the internet. It holds keys to your machines. Away from home, use a VPN such as WireGuard.
 
 ## Good to know
 

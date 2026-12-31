@@ -40,12 +40,14 @@ import backup
 import screen
 import shell
 import sources as src
+import twofa
 from updates import SCRIPT_V, Trouble, Updates
 
 APP = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(APP, "web")               # everything the browser gets
 STATE = os.environ.get("MORPHYOS_STATE", "/var/lib/morphyos")
 COOKIE = "morphyos"
+DEVICE = "morphyos_device"                    # a device that skips the code of two-factor login, but not the password
 SESSION = 30 * 86400
 KEEP_DAYS, KEEP_MAX = 30, 1000             # history
 
@@ -173,6 +175,7 @@ def session_ok(token):
     return bool(token) and read_json("sessions.json", {}).get(_sid(token), 0) > time.time()
 
 
+_pending = {}                                # two-factor login that is being set up: the secret, until the first code is right
 _sure = {}                                   # session -> until when the password has just been given
 
 
@@ -1107,9 +1110,9 @@ class Web(Base):
         self.request.do_handshake()          # here and not in the main loop: a slow visitor can't hold up the others
         super().setup()
 
-    def token(self):
+    def token(self, name=COOKIE):
         try:
-            c = http.cookies.SimpleCookie(self.headers.get("Cookie", "")).get(COOKIE)
+            c = http.cookies.SimpleCookie(self.headers.get("Cookie", "")).get(name)
         except http.cookies.CookieError:
             c = None
         return c.value if c else ""
@@ -1154,7 +1157,7 @@ class Web(Base):
                 return self.json({"error": "You need to log in"}, 401)
             c = config()
             return self.json({"connections": connections(), "services": c.get("services") or [], "machines": c.get("machines") or {}, "name": c.get("name") or "",
-                              "sure": sure(self.token()), "undo": undo_at(), "colors": {k: list(v) for k, v in COLOURS.items()}})
+                              "twofa": two_view(c), "sure": sure(self.token()), "undo": undo_at(), "colors": {k: list(v) for k, v in COLOURS.items()}})
         if path == "/api/shell":
             return self.terminal()
         if path == "/api/job":               # what apt says, for the curious
@@ -1202,9 +1205,17 @@ class Web(Base):
             return self.json({"error": "Rejected"}, 400)
         if self.path == "/api/login":
             if self.password(body.get("password")):
+                mark, t = [], config().get("totp")
+                if t and not twofa.trusted(t.get("dev"), self.token(DEVICE)):
+                    if not body.get("code"):
+                        return self.json({"error": "", "code": True}, 403)
+                    if not self.second(body["code"]):
+                        return None
+                    if body.get("trust") is True:
+                        mark = [("Set-Cookie", f"{DEVICE}={twofa.trust(t['dev'])}; Max-Age={twofa.TRUST}; {flags}")]
                 told("Logged in to MorphyOS", self.client_address[0])
-                self.json({"ok": True}, extra=[("Set-Cookie", f"{COOKIE}={session_new()}; Max-Age={SESSION}; {flags}")])
-            return
+                self.json({"ok": True}, extra=[("Set-Cookie", f"{COOKIE}={session_new()}; Max-Age={SESSION}; {flags}"), *mark])
+            return None
         if not session_ok(self.token()):
             return self.json({"error": "You need to log in"}, 401)
         try:
@@ -1300,6 +1311,75 @@ class Web(Base):
             return True
         return False
 
+    def second(self, code):
+        """Checks a code from the app, or a backup code, and answers itself when it is wrong."""
+        ip, n = self.client_address[0], twofa.may_try()
+        if not n:
+            self.json({"error": "Too many wrong codes. Wait 15 minutes", "code": True}, 429)
+            return False
+        how = []
+
+        def go(c):
+            if c.get("totp"):
+                how.append(twofa.use(c["totp"], code))
+        change_config(go)
+        if how and how[0]:
+            twofa.right()
+            if how[0] == "backup":
+                told(f"A backup code was used. {len(config()['totp']['codes'])} left", ip)
+            return True
+        time.sleep(.8)
+        if n == 4:
+            told("Right password, but wrong codes. Was it not you? Change your password", ip)
+        self.json({"error": "That code is not right. Wait for the next one, and try again", "code": True}, 403)
+        return False
+
+    def two(self, what, a, flags):
+        """Two-factor login: on, off and new backup codes. The password has just been given (see change)."""
+        t, ip = config().get("totp"), self.client_address[0]
+        if what == "2fa/new":
+            if t:
+                raise No("Two-factor login is already on")
+            secret, show = twofa.new_secret(owner(config()))
+            _pending.update(secret=secret, at=time.time(), sid=_sid(self.token()))
+            return self.json({"ok": True, **show})
+        if what == "2fa/on":
+            p, code = dict(_pending), twofa.clean(a.get("code"))
+            if t:
+                raise No("Two-factor login is already on")
+            if not p or time.time() - p["at"] > 900 or p["sid"] != _sid(self.token()):
+                raise No("That took more than 15 minutes. Start again")
+            if not re.fullmatch(r"[0-9]{6}", code):
+                raise No("Type the 6 digits from the app")
+            step = twofa.match(p["secret"], code)
+            if step is None:
+                far = twofa.match(p["secret"], code, 40)
+                if far is not None:
+                    raise No(f"The code is right, but the clocks differ by about {max(1, round(abs(far - time.time() // 30) / 2))} min. Check the time on your phone and on the Proxmox host")
+                raise No("That code is not right. Wait for the next one, and try again")
+            codes, saved = twofa.new_codes()
+            change_config(lambda c: c.update(totp={"secret": p["secret"], "last": step, "since": now_(), "dev": secrets.token_hex(32), **saved}))
+            _pending.clear()
+            told("Two-factor login was turned on", ip)
+        else:
+            if not t:
+                raise No("Two-factor login is not on")
+            if not self.second(a.get("code")):
+                return None
+            if what == "2fa/codes":
+                codes, saved = twofa.new_codes()
+                change_config(lambda c: c["totp"].update(saved))
+                return self.json({"ok": True, "codes": codes})
+            if what != "2fa/off":
+                raise No("Unknown")
+            codes = None
+            change_config(lambda c: c.pop("totp", None))
+            told("Two-factor login was turned off", ip)
+        write_json("sessions.json", {})          # everyone else must log in again
+        new = session_new()
+        make_sure(new)
+        return self.json({"ok": True, "codes": codes}, extra=[("Set-Cookie", f"{COOKIE}={new}; Max-Age={SESSION}; {flags}")])
+
     def change(self, what, a, flags):
         """Everything you can change. What reaches further than the looks also asks for the password again."""
         part, _, kind = what.partition("/")
@@ -1308,7 +1388,7 @@ class Web(Base):
                 make_sure(self.token())
                 self.json({"ok": True})
             return
-        if (part in ("connect", "disconnect", "plexline") or part in ("shell", "screen") or what in ("restore/undo", "updates/line", "updates/find", "updates/add", "updates/forget", "updates/clean")) and not sure(self.token()):
+        if (part in ("connect", "disconnect", "plexline", "2fa") or part in ("shell", "screen") or what in ("restore/undo", "updates/line", "updates/find", "updates/add", "updates/forget", "updates/clean")) and not sure(self.token()):
             return self.json({"error": "Confirm with your password", "sure": False}, 403)
         if part == "connect" and kind in CONNECT:
             if not _connecting.acquire(blocking=False):
@@ -1327,6 +1407,8 @@ class Web(Base):
             return self.json({"line": plex_line(address(a.get("address"), 22)[0])})
         if part == "shell":
             return self.json({"ok": True, **shell_change(kind, a, _sid(self.token()))})
+        if part == "2fa":
+            return self.two(what, a, flags)
         if what == "screen/ticket":
             return self.json({"ok": True, **screen_ticket(a, _sid(self.token()))})
         if part == "updates":
@@ -1878,10 +1960,19 @@ def save_machine(a):
     change_config(go)
 
 
+def two_view(c):
+    t = c.get("totp")
+    return {"since": t["since"], "left": len(t.get("codes") or [])} if t else None
+
+
 def set_password(pw):
     if not isinstance(pw, str) or not 10 <= len(pw) <= 200:
         raise No("The password must be at least 10 characters")
-    change_config(lambda c: c.update(password_hash=hash_password(pw)))
+    def go(c):
+        c.update(password_hash=hash_password(pw))
+        if c.get("totp"):
+            c["totp"]["dev"] = secrets.token_hex(32)     # and devices that skipped the code must type it again
+    change_config(go)
     write_json("sessions.json", {})          # everyone must log in again
 
 
@@ -2011,6 +2102,15 @@ def cli_password():
     print("Password saved")
 
 
+def cli_two_off():
+    """The way back in when the phone and the backup codes are gone. Only from the container itself."""
+    if not config().get("totp"):
+        return print("Two-factor login is not on")
+    change_config(lambda c: c.pop("totp", None))
+    write_json("sessions.json", {})
+    print("Two-factor login is off. Log in with your password")
+
+
 def cli_name():
     name = clean_name(ask_lines(1)[0])
     if name:
@@ -2023,6 +2123,7 @@ def cli_show():
     yes, no = "\033[1;32m✓\033[0m", "\033[2m-\033[0m"
     line = lambda ok, a, b: print(f"   {yes if ok else no} {a:<15}{b}")
     line(c.get("password_hash"), "Password", "saved" if c.get("password_hash") else "not set")
+    line(c.get("totp"), "Two-factor", "on" if c.get("totp") else "off (turn it on under Name and password)")
     line(pve_ready(c), "Proxmox", f"{c['pve_url']}  ({c['pve_token_id']})" if pve_ready(c) else "not connected")
     line(c.get("pbs"), "Backup server", f"{c['pbs']['host']}:{c['pbs']['port']}" if c.get("pbs") else "not connected (optional)")
     line(c.get("ups"), "UPS", c["ups"]["host"] if c.get("ups") else "not connected (optional)")
@@ -2036,7 +2137,7 @@ def cli_show():
 
 def main():
     ap = argparse.ArgumentParser(description="MorphyOS")
-    for name in ("password", "name", "pve", "pbs", "ups", "nas", "plex", "plex_key", "show"):
+    for name in ("password", "name", "pve", "pbs", "ups", "nas", "plex", "plex_key", "show", "two_off"):
         ap.add_argument("--" + name.replace("_", "-"), action="store_true")
     ap.add_argument("--remove", metavar="NAME")
     ap.add_argument("--ports", nargs=2, type=int, metavar=("HTTP", "HTTPS"))
@@ -2052,7 +2153,7 @@ def main():
                            "nas": ("address", "name", "community", "always", "web"), "plex": ("address",)}.items():
             if getattr(a, name):
                 return cli_connect(name, *args)
-        for name in ("password", "name", "show"):
+        for name in ("password", "name", "show", "two_off"):
             if getattr(a, name):
                 return globals()["cli_" + name]()
         if a.plex_key:

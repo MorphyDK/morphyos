@@ -15,6 +15,19 @@ It is in the top left corner.
 - **Settings:** wallpaper, glass, logos and animations
 - **Backup of MorphyOS:** save everything you have set up, or bring it back
 
+## Two-factor login
+
+Log in with your password **and** a code from an app on your phone. Then a stolen password is not enough.
+
+1. Open the MorphyOS menu, then **Name and password**, and press **Turn on**
+2. Scan the picture with **Passwords** on an iPhone, Google Authenticator, 1Password, Bitwarden or another app that makes login codes
+3. Type the 6 digits. Nothing is turned on before the code is right
+4. Save the ten backup codes somewhere else than on the phone. Each one lets you in once
+
+- **Trust this device** when you log in, and it only asks for the password for the next 30 days
+- **New phone?** Turn it off, and on again with the new one
+- **Lost the phone and the backup codes?** Open the console of the container in Proxmox, type `morphyos` and choose **0**. After that, your password is enough
+
 ## Signs on the desktop
 
 - **Red number** on an icon: updates that are waiting
@@ -97,7 +110,7 @@ One file with everything you have set up: connections, icons, looks, history, an
 
 - The file is locked with a password you choose. **Nobody can open it without, so remember it**
 - To restore, choose the file and type its password. You see what is in it before anything is changed, and you can undo it
-- Your MorphyOS password is not in the file, and stays the one you use today
+- Your MorphyOS password and your two-factor login are not in the file, and stay as they are today
 - On a new container, give MorphyOS the same address as before. Your machines only listen to that address
 
 ## How the pictures were made

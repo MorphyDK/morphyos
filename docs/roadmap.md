@@ -8,11 +8,10 @@ The things that make it safe to lean on.
 
 | | What | Why |
 |---|---|---|
-| 1 | **Two-factor login** with an app on your phone, and backup codes | MorphyOS holds keys to your machines. A stolen password should not be enough |
-| 2 | **Where am I logged in?** See your devices, and log one of them out | You can lose a phone |
-| 3 | **Messages on your phone** when something stops, the power goes, a backup fails or somebody guesses passwords | Today you only see it when you look |
-| 4 | **A snapshot before an update**, and a button to go back | An update that goes wrong becomes a small thing. It needs one more right in Proxmox, so it is something you turn on yourself |
-| 5 | **Automatic tests on GitHub** before every version | Fewer mistakes reach you |
+| 1 | **Where am I logged in?** See your devices, and log one of them out | You can lose a phone |
+| 2 | **Messages on your phone** when something stops, the power goes, a backup fails or somebody guesses passwords | Today you only see it when you look |
+| 3 | **A snapshot before an update**, and a button to go back | An update that goes wrong becomes a small thing. It needs one more right in Proxmox, so it is something you turn on yourself |
+| 4 | **Automatic tests on GitHub** before every version | Fewer mistakes reach you |
 
 ## After that
 

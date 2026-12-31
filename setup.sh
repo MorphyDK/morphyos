@@ -133,7 +133,7 @@ do_install(){
 # The second half, run by the new version from the folder it was downloaded to
 do_files(){
   local x="$1" new f
-  for f in VERSION setup.sh app/{server,sources,updates,shell,screen,backup}.py app/changes.json app/web/{index,welcome}.html app/web/{fonts,lib,pictures,wallpapers}; do
+  for f in VERSION setup.sh app/{server,sources,updates,shell,screen,backup,twofa}.py app/changes.json app/web/{index,welcome}.html app/web/{fonts,lib,pictures,wallpapers}; do
     [[ -e "$x/$f" ]] || { err "The download is incomplete ($f is missing)"; return 1; }
   done
   python3 -m py_compile "$x"/app/*.py || { err "The download is damaged. Try again"; return 1; }
@@ -288,6 +288,16 @@ do_password(){
   done
 }
 
+do_two(){
+  need || return 1
+  step "Turn off two-factor login"
+  say "Use this if you lost your phone and your backup codes. After it, your password is enough to log in."
+  say "${D}You can turn it on again in MorphyOS, under Name and password.${N}"
+  echo
+  yesno "Turn it off now?" || { say "Nothing was changed."; return 0; }
+  local out; if out="$(mos --two-off 2>&1)"; then ok "$out"; restart; else err "$out"; fi
+}
+
 do_status(){
   need || return 1
   step "Status"
@@ -334,9 +344,11 @@ while true; do
   echo -e "  ${G}7${N}  Change password"
   echo -e "  ${G}8${N}  Show status"
   echo -e "  ${G}9${N}  Disconnect a service"
+  echo -e "  ${G}0${N}  Lost your phone? Turn off two-factor login"
   echo -e "  ${Y}q${N}  Quit\n"
   read -rp "$(echo -e "  ${C}Choose${N}: ")" pick || exit 0
   case "$pick" in
+    0) do_two; pause ;;
     1) do_install; pause; [[ -x "$APP/setup.sh" ]] && exec "$APP/setup.sh" ;;
     2) do_pve; pause ;;
     3) do_pbs; pause ;;

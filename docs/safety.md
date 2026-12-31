@@ -7,7 +7,7 @@ What MorphyOS puts on your machines, what it can do there, and how to remove it.
 - **MorphyOS** lives in its own container and runs as a user without root rights
 - **Proxmox** gets one or two tokens that you make yourself. Nothing is installed on the host
 - **Your machines** get nothing, until you paste a line on them yourself
-- **Whoever gets into MorphyOS** can update and restart the machines you have set up. So choose a good password, and don't open MorphyOS to the internet
+- **Whoever gets into MorphyOS** can update and restart the machines you have set up. So choose a good password, turn on two-factor login, and don't open MorphyOS to the internet
 
 ## What it puts on a machine
 
@@ -53,6 +53,7 @@ MorphyOS does not start updates on more machines while your UPS runs on battery.
 | Secret | Opens | You type it |
 |---|---|---|
 | Your MorphyOS password | MorphyOS | When you log in, and again before you change connections or open a terminal, a screen or a backup, if it is more than ten minutes ago |
+| A code from the app on your phone | MorphyOS, together with the password | When you log in, if you turned on two-factor login. Not on a device you trust |
 | Your terminal key words | Your key to the machines | Every time you use `ssh` |
 | The machine's own login | The machine | When you open its screen |
 
@@ -64,9 +65,10 @@ Use different ones.
 - **Certificates are remembered.** If the one of Proxmox or the backup server changes, MorphyOS stops and tells you before it sends the token
 - **Written, never read back.** The page can save a token or a password, but never show it again
 - **The login:** only over https, five wrong passwords lock it for a minute, and the history shows logins and attempts. If you change the password, everyone must log in again
+- **Two-factor login** (you turn it on): a code works once, ten wrong codes in 15 minutes stop all codes for a while, and the history shows if somebody has your password but not the code. The QR code is drawn by MorphyOS itself. Backup codes are saved scrambled
 - **The page** runs its own script and nothing else. Names from your machines are shown as text, never as code
 - **Terminals and screens** only open to machines that Proxmox knows, never to the Proxmox host. The history says when, never what you typed or saw
-- **The backup file** is locked with AES-256 and a password you choose. Your MorphyOS password is not in it
+- **The backup file** is locked with AES-256 and a password you choose. Your MorphyOS password and your two-factor login are not in it
 - **Pi-hole:** an app password that can't change its settings, over https. If your firewall only lets port 80 through, you can choose to go without encryption, and MorphyOS tells you what that means
 - **Logos** are fetched by MorphyOS, not by your browser. GitHub can see which ones your address asks for. Turn them off in Settings if you don't want that
 
@@ -74,6 +76,7 @@ Use different ones.
 
 - **Don't open MorphyOS to the internet.** Use a VPN such as WireGuard when you are away
 - **Choose a password** you don't use anywhere else
+- **Turn on two-factor login** in MorphyOS, under **Name and password**
 - **Turn on two-factor login on GitHub** if you make your own copy of this project. New versions come from the repository, so whoever controls it controls the updates
 - **Keep the backup file** somewhere else than in the MorphyOS container
 

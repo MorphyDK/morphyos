@@ -29,7 +29,7 @@ FILES = ("config.json", "history.json", "power.json", "wallpaper.jpg", "update_k
 MACHINE = re.compile(r"machines/\d{1,9}(\.shell)?")
 UNDO = "before-restore.json"
 MOST = 16 * 1024 * 1024                      # the locked file
-KEEP = ("password_hash", "http_port", "https_port")       # belongs to this MorphyOS, not to the file
+KEEP = ("password_hash", "totp", "http_port", "https_port")       # belongs to this MorphyOS, not to the file
 
 
 def names(folder):
