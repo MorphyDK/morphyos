@@ -493,8 +493,15 @@ def do_ips(cfg, node):
     ips = src.pve_ips(cfg, node, list(R["guests"]))
     def web(g):
         w, ip = look(g["name"], g["id"])[1], (ips.get(str(g["id"])) or [None])[0]
-        if not w or not ip or g["status"] != "running" or not port_open(ip, w[1]):
+        if not w or not ip or g["status"] != "running":
             return g["id"], None
+        pi = cfg.get("pihole") or {}
+        if ip == pi.get("host"):             # connected already, so its page is there, also when a firewall only lets us through to that port
+            w = ("http" if pi.get("plain") else "https", pi["port"], "/admin/")
+        elif not port_open(ip, w[1]):
+            if w[1] != 80 or not port_open(ip, 443):
+                return g["id"], None
+            w = ("https", 443, w[2])
         return g["id"], f"{w[0]}://{ip}{'' if (w[0], w[1]) in (('http', 80), ('https', 443)) else ':' + str(w[1])}{w[2]}"
     with ThreadPoolExecutor(max_workers=6) as pool:
         pages = dict(pool.map(web, list(R["guests"])))

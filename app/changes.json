@@ -1,4 +1,5 @@
 [
+ {"v": "0.24.7", "d": "2026-12-31", "t": "Open Pi-hole", "new": [], "fix": ["A click on the Pi-hole machine had no button to its page when a firewall only lets MorphyOS through to the secure port 443"]},
  {"v": "0.24.6", "d": "2026-12-31", "t": "Machine or service?", "new": ["Services have a small arrow in the corner of their icon. Everything without an arrow is a machine or a NAS. Hold the mouse over an icon to read what it is"], "fix": []},
  {"v": "0.24.5", "d": "2026-12-31", "t": "Open a service", "new": ["The window of a service has an Open button, and tells that a click on its icon on the desktop opens the page right away"], "fix": []},
  {"v": "0.24.4", "d": "2026-12-31", "t": "Add service is clearer", "new": [], "fix": ["Add service suggested Proxmox Backup Server at the top, whatever you wanted to add. Now the suggestion is small, at the bottom, and only there when it has no icon yet"]},
