@@ -133,11 +133,11 @@ def check_password(pw, stored):
 _fails, _fails_lock = {}, threading.Lock()
 
 
-def told(text, ip):
+def told(text, ip, what=""):
     """A line in the history about somebody at the door."""
     if _h["events"] is not None:
         with _lock:
-            note("pr" if "wrong" in text else "up", "warn" if "wrong" in text else "", text, "From " + ip)
+            note("pr" if "wrong" in text else "up", "warn" if "wrong" in text else "", text, "From " + ip + (f", {what}" if what else ""))
     if text != "Logged in to MorphyOS":
         TEL.tell("login", "🔐 " + text, "" if "not you" in text else "Was it not you? Change your password in MorphyOS", 4)
 
@@ -164,14 +164,87 @@ def _sid(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def session_new():
+def session_new(who=None, mark=""):
     """Only a fingerprint of each session is saved, so the file can't be used to log in."""
     token, now = secrets.token_urlsafe(32), time.time()
     with _file_lock:
         s = {k: v for k, v in read_json("sessions.json", {}).items() if v > now}
         s[_sid(token)] = int(now + SESSION)
         write_json("sessions.json", dict(sorted(s.items(), key=lambda x: -x[1])[:50]))
+        if who:
+            _devices().pop(_sid(token), None)
+            device_seen(token, who, mark)
     return token
+
+
+# Where you are logged in: which kind of device, its address, and when it was used last. It is kept beside the logins
+# and not in them, so that the version before this one can still read those.
+
+_dev = {"list": None, "saved": 0}
+
+
+def _devices():
+    if _dev["list"] is None:
+        _dev["list"] = {k: v for k, v in read_json("devices.json", {}).items() if isinstance(v, dict)}
+    return _dev["list"]
+
+
+def kind_of_device(agent):
+    a = str(agent or "")
+    where = next((n for w, n in (("iPhone", "an iPhone"), ("iPad", "an iPad"), ("Android", "an Android phone" if "Mobile" in a else "an Android tablet"), ("Windows", "Windows"),
+                                 ("Macintosh", "a Mac"), ("CrOS", "a Chromebook"), ("Linux", "Linux")) if w in a), "")
+    what = next((n for w, n in (("Edg", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"), ("FxiOS", "Firefox"), ("CriOS", "Chrome"), ("Chrome/", "Chrome"), ("Safari/", "Safari")) if w in a), "")
+    return f"{what or 'A browser'} on {where}" if where else what or "An unknown device"
+
+
+def device_seen(token, who, mark="", app=None):
+    """who: (address, what the browser calls itself). Written to the disk now and then, not at every look."""
+    sid, now = _sid(token), now_()
+    with _file_lock:
+        lst = _devices()
+        d = lst.get(sid)
+        new = d is None or d.get("ip") != who[0] or mark or app is not None and d.get("app") != app
+        if d is None:
+            d = lst[sid] = {"at": min(now, read_json("sessions.json", {}).get(sid, now + SESSION) - SESSION)}
+        d.update(ip=who[0], what=kind_of_device(who[1]), seen=now)
+        if mark:
+            d["mark"] = mark
+        if app is not None:
+            d["app"] = app
+        if new or time.time() - _dev["saved"] > 600:
+            live = read_json("sessions.json", {})
+            for k in [k for k in lst if live.get(k, 0) < now]:
+                del lst[k]
+            _dev["saved"] = time.time()
+            write_json("devices.json", lst)
+
+
+def device_list(token):
+    now, me = time.time(), _sid(token)
+    with _file_lock:
+        live, lst = read_json("sessions.json", {}), _devices()
+        out = [{"id": k[:20], "me": k == me, **{n: lst.get(k, {}).get(n) for n in ("what", "ip", "seen", "app")}, "at": lst.get(k, {}).get("at") or until - SESSION,
+                "trust": bool(lst.get(k, {}).get("mark"))} for k, until in live.items() if until > now]
+    return sorted(out, key=lambda d: (not d["me"], -(d["seen"] or 0)))
+
+
+def device_out(short, token):
+    """Logs one device out. If it was trusted, it must also type a code from the app the next time."""
+    if not isinstance(short, str) or not re.fullmatch(r"[0-9a-f]{20}", short):
+        raise No("Unknown device")
+    with _file_lock:
+        live = read_json("sessions.json", {})
+        sid = next((k for k in live if k.startswith(short) and k != _sid(token)), None)
+        if not sid:
+            raise No("That device is not logged in any more")
+        del live[sid]
+        write_json("sessions.json", live)
+        d = _devices().pop(sid, {})
+        write_json("devices.json", _devices())
+        _sure.pop(sid, None)
+        if d.get("mark"):
+            change_config(lambda c: c.get("totp") and c["totp"].update(gone=[*(c["totp"].get("gone") or []), d["mark"]][-200:]))
+    return d.get("what") or "A device"
 
 
 def session_ok(token):
@@ -202,6 +275,8 @@ def session_end(token):
         s = read_json("sessions.json", {})
         if s.pop(_sid(token), None):
             write_json("sessions.json", s)
+        if _devices().pop(_sid(token), None):
+            write_json("devices.json", _devices())
 
 
 # ---------------------------------------------------------------- what a machine is, from its name
@@ -1155,6 +1230,9 @@ class Web(Base):
             c = None
         return c.value if c else ""
 
+    def who(self):
+        return self.client_address[0], self.headers.get("User-Agent")
+
     def do_GET(self):
         path = self.path.split("?")[0]
         if path in ("/", "/index.html"):
@@ -1206,6 +1284,7 @@ class Web(Base):
             if not session_ok(self.token()):
                 return self.json({"error": "You need to log in"}, 401)
             R["seen"] = time.time()
+            device_seen(self.token(), self.who())
             return self.send(_page["body"])
         return self.json({"error": "Not found"}, 404)
 
@@ -1243,16 +1322,18 @@ class Web(Base):
             return self.json({"error": "Rejected"}, 400)
         if self.path == "/api/login":
             if self.password(body.get("password")):
-                mark, t = [], config().get("totp")
-                if t and not twofa.trusted(t.get("dev"), self.token(DEVICE)):
+                mark, t, had = [], config().get("totp"), self.token(DEVICE)
+                known = twofa.mark_id(had) if t and twofa.trusted(t.get("dev"), had) and twofa.mark_id(had) not in (t.get("gone") or []) else ""
+                if t and not known:
                     if not body.get("code"):
                         return self.json({"error": "", "code": True}, 403)
                     if not self.second(body["code"]):
                         return None
                     if body.get("trust") is True:
-                        mark = [("Set-Cookie", f"{DEVICE}={twofa.trust(t['dev'])}; Max-Age={twofa.TRUST}; {flags}")]
-                told("Logged in to MorphyOS", self.client_address[0])
-                self.json({"ok": True}, extra=[("Set-Cookie", f"{COOKIE}={session_new()}; Max-Age={SESSION}; {flags}"), *mark])
+                        val = twofa.trust(t["dev"])
+                        known, mark = twofa.mark_id(val), [("Set-Cookie", f"{DEVICE}={val}; Max-Age={twofa.TRUST}; {flags}")]
+                told("Logged in to MorphyOS", self.client_address[0], kind_of_device(self.headers.get("User-Agent")))
+                self.json({"ok": True}, extra=[("Set-Cookie", f"{COOKIE}={session_new(self.who(), known)}; Max-Age={SESSION}; {flags}"), *mark])
             return None
         if not session_ok(self.token()):
             return self.json({"error": "You need to log in"}, 401)
@@ -1372,6 +1453,36 @@ class Web(Base):
         self.json({"error": "That code is not right. Wait for the next one, and try again", "code": True}, 403)
         return False
 
+    def devices(self, what, a, flags):
+        """Where you are logged in."""
+        ip, extra = self.client_address[0], []
+        if what == "here":                   # a desktop on the Dock or the Home Screen calls itself the same as the browser
+            device_seen(self.token(), self.who(), app=a.get("app") is True)
+            return self.json({"ok": True})
+        if what == "out":
+            told("Logged out a device", ip, device_out(a.get("id"), self.token()) + " was logged out")
+        elif what == "others":
+            me = _sid(self.token())
+            with _file_lock:
+                live, mine = read_json("sessions.json", {}), _devices().get(me)
+                write_json("sessions.json", {k: v for k, v in live.items() if k == me})
+                _dev["list"] = {me: mine} if mine else {}
+                for k in [k for k in _sure if k != me]:
+                    _sure.pop(k, None)
+                val = ""
+                if config().get("totp"):     # a new key: no other device is trusted now, not even one that is not on the list
+                    key = secrets.token_hex(32)
+                    change_config(lambda c: (c["totp"].update(dev=key), c["totp"].pop("gone", None)))
+                    if mine and mine.pop("mark", None):
+                        val = twofa.trust(key)
+                        mine["mark"] = twofa.mark_id(val)
+                        extra = [("Set-Cookie", f"{DEVICE}={val}; Max-Age={twofa.TRUST}; {flags}")]
+                write_json("devices.json", _dev["list"])
+            told("Logged out everywhere else", ip)
+        elif what != "list":
+            raise No("Unknown")
+        return self.json({"ok": True, "list": device_list(self.token())}, extra=extra)
+
     def two(self, what, a, flags):
         """Two-factor login: on, off and new backup codes. The password has just been given (see change)."""
         t, ip = config().get("totp"), self.client_address[0]
@@ -1414,7 +1525,7 @@ class Web(Base):
             change_config(lambda c: c.pop("totp", None))
             told("Two-factor login was turned off", ip)
         write_json("sessions.json", {})          # everyone else must log in again
-        new = session_new()
+        new = session_new(self.who())
         make_sure(new)
         return self.json({"ok": True, "codes": codes}, extra=[("Set-Cookie", f"{COOKIE}={new}; Max-Age={SESSION}; {flags}")])
 
@@ -1426,7 +1537,7 @@ class Web(Base):
                 make_sure(self.token())
                 self.json({"ok": True})
             return
-        if (part in ("connect", "disconnect", "plexline", "2fa") or what in ("phone/on", "phone/topic", "phone/save") or part in ("shell", "screen") or what in ("restore/undo", "updates/line", "updates/find", "updates/add", "updates/forget", "updates/clean")) and not sure(self.token()):
+        if (part in ("connect", "disconnect", "plexline", "2fa") or what in ("devices/out", "devices/others", "phone/on", "phone/topic", "phone/save") or part in ("shell", "screen") or what in ("restore/undo", "updates/line", "updates/find", "updates/add", "updates/forget", "updates/clean")) and not sure(self.token()):
             return self.json({"error": "Confirm with your password", "sure": False}, 403)
         if part == "connect" and kind in CONNECT:
             if not _connecting.acquire(blocking=False):
@@ -1445,6 +1556,8 @@ class Web(Base):
             return self.json({"line": plex_line(address(a.get("address"), 22)[0])})
         if part == "shell":
             return self.json({"ok": True, **shell_change(kind, a, _sid(self.token()))})
+        if part == "devices":
+            return self.devices(kind, a, flags)
         if part == "phone":
             return self.json({"ok": True, **phone_change(kind, a)})
         if part == "2fa":
@@ -1499,7 +1612,7 @@ class Web(Base):
                 return None
             set_password(a.get("new"))
             told("The password was changed", self.client_address[0])
-            return self.json({"ok": True}, extra=[("Set-Cookie", f"{COOKIE}={session_new()}; Max-Age={SESSION}; {flags}")])
+            return self.json({"ok": True}, extra=[("Set-Cookie", f"{COOKIE}={session_new(self.who())}; Max-Age={SESSION}; {flags}")])
         elif what == "host/check":
             do_host(config())
             build(config())
@@ -2015,6 +2128,7 @@ def set_password(pw):
     def go(c):
         c.update(password_hash=hash_password(pw))
         if c.get("totp"):
+            c["totp"].pop("gone", None)
             c["totp"]["dev"] = secrets.token_hex(32)     # and devices that skipped the code must type it again
     change_config(go)
     write_json("sessions.json", {})          # everyone must log in again

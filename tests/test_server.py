@@ -13,7 +13,7 @@ import backup  # noqa: E402
 import twofa  # noqa: E402
 
 THEIRS = ("connect/pve", "connect/screen", "disconnect", "plexline", "shell/ticket", "shell/key", "screen/ticket", "updates/line", "updates/add",
-          "2fa/new", "2fa/on", "2fa/off", "2fa/codes", "phone/on", "phone/topic", "phone/save", "restore/undo")
+          "2fa/new", "2fa/on", "2fa/off", "2fa/codes", "phone/on", "phone/topic", "phone/save", "devices/out", "devices/others", "restore/undo")
 
 
 class Server(unittest.TestCase):
@@ -41,7 +41,7 @@ class Server(unittest.TestCase):
         for path in ("/api/state", "/api/setup", "/api/job", "/wallpapers/own.jpg", "/config.json", "/../server.py", "/lib/../../server.py", "/..%2fserver.py"):
             self.assertIn(who.get(path)[0], (401, 403, 404), path)
         self.assertGreater(len(every_change()), 30)
-        for what in {*every_change(), *THEIRS}:
+        for what in {*every_change(), *THEIRS, "devices/list", "phone/view", "phone/test", "phone/pause"}:
             self.assertIn(who.post(what)[0], (401, 403), what)
 
     def test_03_other_pages(self):
@@ -122,6 +122,7 @@ class Server(unittest.TestCase):
         code, answer = self.me.post("2fa/on", {"code": twofa.code_at(key, first)})
         self.assertEqual(code, 200, answer)
         self.assertEqual(len(answer["codes"]), 10)
+        Server.codes = answer["codes"]
         who = Visitor()
         code, said = who.login()
         self.assertEqual((code, said.get("code")), (403, True))
@@ -134,13 +135,35 @@ class Server(unittest.TestCase):
         self.assertEqual(phone.login()[0], 200, "a trusted device")
         self.assertEqual(self.me.get("/api/state")[0], 200)
 
-    def test_11_way_back(self):
+    def test_11_devices(self):
+        """You can see your devices, and a lost phone is really out when you log it out"""
+        self.me.sure()
+        codes = self.me.post("2fa/codes", {"code": self.codes[2]})[1]["codes"]
+        lost, other = Visitor("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Version/26.0 Mobile/15E148 Safari/604.1"), Visitor("Mozilla/5.0 (Windows NT 10.0) Chrome/140.0 Edg/140.0")
+        for i, v in enumerate((lost, other)):
+            self.assertEqual(v.login(code=codes[i], trust=True)[0], 200)
+            v.get("/api/state")
+        every = self.me.post("devices/list")[1]["list"]
+        lst, mine = {d["what"]: d for d in every}, [d["id"] for d in every if d["me"]]
+        self.assertIn("Safari on an iPhone", lst)
+        self.assertIn("Edge on Windows", lst)
+        self.assertEqual(len(mine), 1)
+        self.assertEqual(self.me.post("devices/out", {"id": lst["Safari on an iPhone"]["id"]})[0], 200)
+        self.assertEqual(lost.get("/api/state")[0], 401)
+        self.assertEqual(other.get("/api/state")[0], 200)
+        self.assertTrue(lost.login()[1].get("code"), "a lost phone must not be trusted any more")
+        self.assertEqual(self.me.post("devices/out", {"id": mine[0]})[0], 400, "not yourself")
+        self.assertEqual(self.me.post("devices/others")[0], 200)
+        self.assertEqual((other.get("/api/state")[0], self.me.get("/api/state")[0]), (401, 200))
+        self.assertTrue(other.login()[1].get("code"))
+
+    def test_12_way_back(self):
         """Lost your phone? You can turn two-factor login off from the container"""
         self.assertEqual(self.home.run("--two-off")[0], 0)
         self.assertEqual(self.me.get("/api/state")[0], 401)
         self.assertEqual(self.me.login()[0], 200)
 
-    def test_12_restart(self):
+    def test_13_restart(self):
         """After a restart you are still logged in, and nothing is forgotten"""
         before = len(self.me.get("/api/state")[1]["events"])
         self.home.stop()
@@ -148,7 +171,7 @@ class Server(unittest.TestCase):
         self.assertTrue(until(lambda: self.me.get("/api/state")[1].get("guests"), 30))
         self.assertGreaterEqual(len(self.me.get("/api/state")[1]["events"]), before)
 
-    def test_13_guessing(self):
+    def test_14_guessing(self):
         """Five wrong passwords lock the door for a while"""
         for _ in range(5):
             Visitor().post("login", {"password": "guess-guess-guess"})

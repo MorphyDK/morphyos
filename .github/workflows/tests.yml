@@ -3,7 +3,7 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, next]              # a new version waits in "next" until everything is green
   pull_request:
   workflow_dispatch:
 

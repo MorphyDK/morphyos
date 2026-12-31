@@ -102,6 +102,12 @@ def trusted(key, value):
     return hmac.compare_digest(hmac.new(bytes.fromhex(key), m[1].encode(), "sha256").hexdigest(), m[3])
 
 
+def mark_id(value):
+    """The name of a mark, so that one device can lose its trust without the others."""
+    p = str(value or "").split(".")
+    return p[1] if len(p) == 3 else ""
+
+
 # A small QR code maker (byte mode, error correction M, versions 1-10), so the secret never leaves MorphyOS.
 
 _QR_M = {1: (10, [(1, 16)]), 2: (16, [(1, 28)]), 3: (26, [(1, 44)]), 4: (18, [(2, 32)]), 5: (24, [(2, 43)]),

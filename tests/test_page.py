@@ -48,7 +48,7 @@ class Page(unittest.TestCase):
             tab.screenshot(path=os.path.join(PICTURES, f"desktop-{size}.png"))
         self.assertGreaterEqual(tab.locator("#icons .ic").count(), 4)
         self.assertEqual(tab.locator("#icons b b").count(), 0, "a name was read as code")
-        for name in ("Connections", "Settings", "Menu bar and boxes", "Name and password", "Messages on your phone", "Backup of MorphyOS", "Updates for your machines", "Getting started"):
+        for name in ("Connections", "Settings", "Menu bar and boxes", "Name and password", "Messages on your phone", "Where you are logged in", "Backup of MorphyOS", "Updates for your machines", "Getting started"):
             tab.click("#tMenu")
             tab.locator("#menu button").filter(has_text=name).first.click()
             if name == "Connections":

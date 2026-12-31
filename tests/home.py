@@ -132,12 +132,14 @@ class Home:
 class Visitor:
     """Somebody with a browser."""
 
-    def __init__(self):
-        self.cookies = {}
+    def __init__(self, browser=""):
+        self.cookies, self.browser = {}, browser
 
     def ask(self, method, path, data=None, header=True):
         c = http.client.HTTPSConnection("127.0.0.1", HTTPS, context=ssl._create_unverified_context(), timeout=30)
         h = {"X-Requested-With": "morphyos"} if header else {}
+        if self.browser:
+            h["User-Agent"] = self.browser
         if self.cookies:
             h["Cookie"] = "; ".join(f"{k}={v}" for k, v in self.cookies.items())
         try:

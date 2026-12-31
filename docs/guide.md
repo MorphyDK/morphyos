@@ -28,6 +28,14 @@ Log in with your password **and** a code from an app on your phone. Then a stole
 - **New phone?** Turn it off, and on again with the new one
 - **Lost the phone and the backup codes?** Open the console of the container in Proxmox, type `morphyos` and choose **0**. After that, your password is enough
 
+## Where you are logged in
+
+The MorphyOS menu, then **Where you are logged in**, shows every device: what it is, its address and when it was used last.
+
+- **Lost a phone?** Press **Log out**. It is out at once, and if you trusted it, it must type a code again
+- **One you don't know?** Log it out, and change your password
+- A browser and MorphyOS as an app on the same computer count as two
+
 ## Messages on your phone
 
 Know it when a machine stops, the power goes, a backup fails, a disk is in trouble or somebody guesses your password. It uses the free app [ntfy](https://ntfy.sh).
