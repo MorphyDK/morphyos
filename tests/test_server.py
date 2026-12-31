@@ -140,10 +140,12 @@ class Server(unittest.TestCase):
         self.me.sure()
         codes = self.me.post("2fa/codes", {"code": self.codes[2]})[1]["codes"]
         lost, other = Visitor("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Version/26.0 Mobile/15E148 Safari/604.1"), Visitor("Mozilla/5.0 (Windows NT 10.0) Chrome/140.0 Edg/140.0")
+        Server.codes = codes
         for i, v in enumerate((lost, other)):
             self.assertEqual(v.login(code=codes[i], trust=True)[0], 200)
             v.get("/api/state")
         every = self.me.post("devices/list")[1]["list"]
+        self.assertTrue(all(d["trust"] for d in every if d["what"] in ("Safari on an iPhone", "Edge on Windows")))
         lst, mine = {d["what"]: d for d in every}, [d["id"] for d in every if d["me"]]
         self.assertIn("Safari on an iPhone", lst)
         self.assertIn("Edge on Windows", lst)
@@ -156,6 +158,22 @@ class Server(unittest.TestCase):
         self.assertEqual(self.me.post("devices/others")[0], 200)
         self.assertEqual((other.get("/api/state")[0], self.me.get("/api/state")[0]), (401, 200))
         self.assertTrue(other.login()[1].get("code"))
+
+    def test_11b_trusted_before(self):
+        """A device you trusted before is shown as trusted, and loses it when you log it out"""
+        self.me.sure()
+        phone = Visitor("Mozilla/5.0 (iPhone) Safari/604.1")
+        self.assertEqual(phone.login(code=self.codes[2], trust=True)[0], 200)
+        self.home.stop()
+        os.unlink(os.path.join(self.home.state, "devices.json"))             # as it was before the list was invented
+        self.home.start()
+        self.me.sure()
+        row = lambda: next((d for d in self.me.post("devices/list")[1]["list"] if not d["me"]), None)
+        self.assertFalse(row()["trust"])
+        phone.post("devices/here", {"app": True})
+        self.assertTrue(row()["trust"] and row()["app"])
+        self.assertEqual(self.me.post("devices/out", {"id": row()["id"]})[0], 200)
+        self.assertTrue(phone.login()[1].get("code"))
 
     def test_12_way_back(self):
         """Lost your phone? You can turn two-factor login off from the container"""

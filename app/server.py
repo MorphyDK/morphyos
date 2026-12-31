@@ -219,6 +219,12 @@ def device_seen(token, who, mark="", app=None):
             write_json("devices.json", lst)
 
 
+def trusted_mark(t, cookie):
+    """The name of the mark when this device skips the code of two-factor login, else nothing."""
+    ok = t and twofa.trusted(t.get("dev"), cookie) and twofa.mark_id(cookie) not in (t.get("gone") or [])
+    return twofa.mark_id(cookie) if ok else ""
+
+
 def device_list(token):
     now, me = time.time(), _sid(token)
     with _file_lock:
@@ -242,7 +248,9 @@ def device_out(short, token):
         d = _devices().pop(sid, {})
         write_json("devices.json", _devices())
         _sure.pop(sid, None)
-        if d.get("mark"):
+        if not d.get("what"):                # not seen since it could be told apart: then no device is trusted any more, to be sure
+            change_config(lambda c: c.get("totp") and c["totp"].update(dev=secrets.token_hex(32)))
+        elif d.get("mark"):
             change_config(lambda c: c.get("totp") and c["totp"].update(gone=[*(c["totp"].get("gone") or []), d["mark"]][-200:]))
     return d.get("what") or "A device"
 
@@ -1323,7 +1331,7 @@ class Web(Base):
         if self.path == "/api/login":
             if self.password(body.get("password")):
                 mark, t, had = [], config().get("totp"), self.token(DEVICE)
-                known = twofa.mark_id(had) if t and twofa.trusted(t.get("dev"), had) and twofa.mark_id(had) not in (t.get("gone") or []) else ""
+                known = trusted_mark(t, had)
                 if t and not known:
                     if not body.get("code"):
                         return self.json({"error": "", "code": True}, 403)
@@ -1457,7 +1465,7 @@ class Web(Base):
         """Where you are logged in."""
         ip, extra = self.client_address[0], []
         if what == "here":                   # a desktop on the Dock or the Home Screen calls itself the same as the browser
-            device_seen(self.token(), self.who(), app=a.get("app") is True)
+            device_seen(self.token(), self.who(), trusted_mark(config().get("totp"), self.token(DEVICE)), a.get("app") is True)
             return self.json({"ok": True})
         if what == "out":
             told("Logged out a device", ip, device_out(a.get("id"), self.token()) + " was logged out")
