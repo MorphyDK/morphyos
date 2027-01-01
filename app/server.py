@@ -1315,7 +1315,7 @@ def tls_daily(_cfg):
 
 # ---------------------------------------------------------------- web
 
-FILES = {**{f"/wallpapers/{n}.jpg": "image/jpeg" for n in ("land-night", "land-low", "land-day", "land-grey", "live-small")}, "/wallpapers/map.webp": "image/webp", "/lib/landscape.js": "text/javascript",
+FILES = {**{f"/wallpapers/{n}.jpg": "image/jpeg" for n in [f"land-{s}-{x}" for s in range(4) for x in ("night", "low", "day", "grey")] + ["live-small"]}, "/wallpapers/map.webp": "image/webp", "/lib/landscape.js": "text/javascript",
          "/wallpapers/aurora.jpg": "image/jpeg", "/wallpapers/dusk.jpg": "image/jpeg", "/wallpapers/moon.jpg": "image/jpeg",
          "/fonts/onest.woff2": "font/woff2", "/fonts/onest-ext.woff2": "font/woff2", "/fonts/jetbrains-mono.woff2": "font/woff2",
          "/icon.png": "image/png", "/lib/xterm.js": "text/javascript", "/lib/addon-fit.js": "text/javascript", "/lib/xterm.css": "text/css", "/lib/novnc.js": "text/javascript", "/pictures/cpu.webp": "image/webp", "/pictures/ram.webp": "image/webp",
@@ -2288,7 +2288,7 @@ def do_sky(cfg):
     white = {71: .4, 73: .7, 75: 1, 77: .4, 85: .5, 86: 1}.get(code, 0)
     cloud = _num(c.get("cloud_cover"), 0, 100, 40) / 100
     R["sky"] = {"at": here, "cloud": round(max(cloud, .85 if wet or white else 0), 2), "rain": wet, "snow": white, "fog": .75 if code in (45, 48) else 0, "thunder": code >= 95,
-                "wind": round(_num(c.get("wind_speed_10m"), 0, 60), 1), "says": SKY.get(code, "") + (f", {round(c['temperature_2m'])}°" if isinstance(c.get("temperature_2m"), (int, float)) else "")}
+                "wind": round(_num(c.get("wind_speed_10m"), 0, 60), 1), "temp": round(_num(c.get("temperature_2m"), -60, 60, 9)), "says": SKY.get(code, "") + (f", {round(c['temperature_2m'])}°" if isinstance(c.get("temperature_2m"), (int, float)) else "")}
     _sky["t"] = time.time()
 
 

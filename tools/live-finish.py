@@ -1,7 +1,7 @@
 """Makes the pictures for the living landscape from what wallpaper.c has measured.
 
   gcc -O3 -ffast-math -fopenmp tools/wallpaper.c -o w -lm
-  ./w 2560 1600 3 3 live > day.raw            (2 night, 1 low sun, 3 day, 4 overcast)
+  ./w 2560 1600 3 2 live 0 > day.raw          (light: 2 night, 1 low sun, 3 day, 4 overcast. Season: 0 winter, 1 spring, 2 summer, 3 autumn)
   python3 tools/live-finish.py 2560 1600 day.raw out/day.jpg 3 [out/map.webp]
 """
 import sys

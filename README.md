@@ -34,9 +34,9 @@ Your Proxmox machines are icons on a desktop. Click one to see how it is doing, 
 
 ![An update from start to finish](docs/update.gif)
 
-**The wallpaper is alive.** The light in the lighthouse turns, and the sun, the moon and the weather follow your town. Wait long enough, and you may see a whale.
+**The wallpaper is alive.** The light in the lighthouse turns, and the sun, the moon, the weather and the seasons follow your town. Wait long enough, and you may see a whale.
 
-![The same desktop wallpaper at night, by day, in the evening and in rain](docs/landscape.jpg)
+![The same wallpaper on a winter night, a spring evening, a summer day and in autumn](docs/landscape.jpg)
 
 ## Install
 

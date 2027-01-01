@@ -22,7 +22,6 @@ Everything that was on this list is made. Now it has to run well for some days f
 
 - **Widgets:** calendar, what is new on Plex
 - **A screensaver** with the lighthouse, for a screen on the wall
-- **Themes** for the seasons
 - **A guest:** a login for the family that can only look
 - **Your smart home:** a few things from Home Assistant
 - **Ask your homelab:** "why was Plex down last night?", answered from the history
