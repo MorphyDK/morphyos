@@ -35,9 +35,10 @@ float wd(vec3 w){vec3 p=wl(w);float T=abs(whT),R=mix(17.,10.,smoothstep(.62,.84,
   float b=length(vec3(q,p.z*.92,(u-c)*LL))-r;vec3 f=vec3((u-.74)*LL-.5*(q-wr(.74)),q-wr(.74)-.05,p.z);b=min(b,(length(f/vec3(.55,.36,.11))-1.)*.11);
   float z=abs(p.z),x=(u-1.02)*LL-z*.42;float k=length(vec3(x/(1.15-.24*z),(q-.24*z)/.30,max(z-.1,0.)/3.1));b=min(b,(k-1.)*.15);return b;}
 vec4 whale(vec3 o,vec3 d,float far){if(whT==0.)return vec4(0.);vec3 c=whP+vec3(0.,1.,0.)-o;float s=dot(c,d);if(length(c-d*s)>17.||s<0.)return vec4(0.);float x=max(s-15.,.1);
-  for(int i=0;i<90;i++){vec3 p=o+d*x;float g=wd(p);if(g<.03+x*.0005){if(p.y<-.12||x>far+.5)return vec4(0.);vec2 e=vec2(.05,0.);vec3 n=normalize(vec3(wd(p+e.xyy)-g,wd(p+e.yxy)-g,wd(p+e.yyx)-g));vec3 q=wl(p);float sp=fbm(q.xz*2.2+p.y);
-      vec3 l=normalize(mix(moon,sun,step(.01,day)));vec3 r=reflect(d,n);float fr=pow(1.-max(dot(-d,n),0.),3.);vec3 al=mix(vec3(.20,.27,.34),vec3(.31,.39,.47),smoothstep(.36,.72,sp));return vec4(al*(amb*(.55+.45*n.y)*(1.+.55*night)+ccol*(1.1+.5*night)*max(dot(n,l),0.))+vec3(.34,.42,.55)*night*fr*.38+mix(hor,zen,clamp(r.y,0.,1.))*(.10+.55*fr)+ccol*pow(max(dot(r,l),0.),30.)*.55+lamp*lit(p)*.35,1.);}
-    x+=max(g*.8,.02);if(x>s+17.)break;}return vec4(0.);}
+  float best=9.,xb=0.;bool hit=false;for(int i=0;i<90;i++){float g=wd(o+d*x),q=g/(x*.00105);if(q<best){best=q;xb=x;}if(g<.008){hit=true;break;}x+=max(g*.8,.016);if(x>s+17.)break;}
+  if(!hit&&best>1.3)return vec4(0.);if(!hit)x=xb;vec3 p=o+d*x;if(p.y<-.12||x>far+.5)return vec4(0.);float g=wd(p);vec2 e=vec2(.05,0.);vec3 n=normalize(vec3(wd(p+e.xyy)-g,wd(p+e.yxy)-g,wd(p+e.yyx)-g));vec3 q=wl(p);float sp=fbm(q.xz*2.2+p.y);
+  vec3 l=normalize(mix(moon,sun,step(.01,day)));vec3 r=reflect(d,n);float fr=pow(1.-max(dot(-d,n),0.),3.);vec3 al=mix(vec3(.20,.27,.34),vec3(.31,.39,.47),smoothstep(.36,.72,sp));
+  return vec4(al*(amb*(.55+.45*n.y)*(1.+.55*night)+ccol*(1.1+.5*night)*max(dot(n,l),0.))+vec3(.34,.42,.55)*night*fr*.38+mix(hor,zen,clamp(r.y,0.,1.))*(.10+.55*fr)+ccol*pow(max(dot(r,l),0.),30.)*.55+lamp*lit(p)*.35,hit?1.:1.-max(best,0.)/1.3);}
 float blow(vec3 o,vec3 d){float T=abs(whT);if(T<.13||T>.52)return 0.;float s=(whP.z-o.z)/d.z;if(s<0.)return 0.;vec3 p=o+d*s-whP;p.x+=sign(whT)*-1.2;float g=(T-.13)/.39,y=p.y-1.1,H=7.5*min(1.,g*5.5);if(y<0.||y>H*1.15)return 0.;float w=.25+y*.20+g*1.1;p.x-=g*y*.35;
   return exp(-p.x*p.x/(w*w))*smoothstep(H*1.1,H*.5,y)*smoothstep(0.,.02,g)*pow(1.-g,1.3)*(.30+1.15*fbm(vec2(p.x*1.1,y*.8-t*2.2)));}
 /* gulls: two bent wings and a small body, sailing in wide rings around the lighthouse */
@@ -68,6 +69,8 @@ void main(){vec2 f=gl_FragCoord.xy/res;f.y=1.-f.y;vec2 px=view.xy+f*view.zw,u=px
   /* the lamp itself: this is where you see how your home is doing */
   vec2 q=(px-vec2(1660.,789.));float r=length(q),face=pow(abs(cos(th-atan(-33.,-88.))),26.);vec3 tint=lamp/max(max(lamp.r,lamp.g),max(lamp.b,.01));
   c=mix(c,tint*(.72+.5*dot(c,vec3(.33))),smoothstep(17.,11.,length(q*vec2(1.,.92)))*.88);c+=lamp*((.34+.24*face)*exp(-r*r/1500.)+(.20+.16*face)*exp(-r/92.))*(1.-.35*day);
+  /* now and then the lamp looks straight at you */
+  float glare=pow(max(cos(th-atan(-33.,-88.)),0.),110.)*mix(1.,.22,day);if(glare>.004){vec2 z=abs(q);float an=atan(q.y,q.x),ray=pow(abs(cos(an*3.+.35)),38.)*exp(-r/190.)+pow(abs(cos(an*4.+1.1)),60.)*exp(-r/120.)*.6;vec3 w=mix(tint,vec3(1.,.97,.90),.45);c+=glare*(w*(1.15*exp(-r*r/2600.)+.55*exp(-r/120.)+.55*ray+.50*exp(-z.y/5.)*exp(-z.x/330.))+tint*(.20*exp(-r/620.)+.035));}
   if(rain>.01){float a=0.;for(int i=0;i<3;i++){float k=1.+float(i)*.7;vec2 g=vec2(px.x+px.y*(.06+.20*wind),px.y)/vec2(19.,210.)*k;g.x+=float(i)*31.;float j=floor(g.x);g.y-=t*(3.4+h1(vec2(j,3.))*1.5)+h1(vec2(j,9.))*40.;float e=h1(vec2(j,floor(g.y))+float(i)*17.);if(e<rain*.5){vec2 b=fract(g);a+=exp(-pow((b.x-.5)*13./k,2.))*smoothstep(0.,.7,b.y)*smoothstep(1.,.9,b.y)*(.55/k);}}c+=(amb*.35+.06)*a;}
   if(snow>.01){float a=0.;for(int i=0;i<4;i++){float k=1.+float(i)*.75,z=90./k;vec2 g=vec2(px.x+sin(t*.5+float(i))*22.+t*wind*60./k,px.y-t*95./k)/z+float(i)*13.;vec2 j=floor(g),b=fract(g)-.5;float e=h1(j+5.);if(e<snow*.62){b-=vec2(h1(j)-.5,h1(j+9.)-.5)*.6;a+=exp(-dot(b,b)*900./(1.+1.5*h1(j+3.)))*(.9-.13*float(i));}}c=mix(c,amb*.6+.42,clamp(a,0.,.9));}
   c*=1.-.36*(1.-smoothstep(0.,.34,f.y))-.30*smoothstep(.72,1.,f.y);c+=(h1(gl_FragCoord.xy+fract(t)*61.)-.5)/200.;gl_FragColor=vec4(c,1.);}`;

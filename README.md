@@ -26,7 +26,7 @@ Your Proxmox machines are icons on a desktop. Click one to see how it is doing, 
 | **History** | What stopped, when it came back, power cuts and logins |
 | **Your look** | Drag and drop, your own wallpaper, clear glass, real logos |
 
-**The lighthouse tells you how it is going.** Green: all good. Yellow: something to look at. Red: something is down.
+**The lighthouse tells you how it is going.** Warm white: all good. Orange: something to look at. Red: something is down.
 
 | A real desktop in a window | On a phone |
 |---|---|
@@ -34,7 +34,7 @@ Your Proxmox machines are icons on a desktop. Click one to see how it is doing, 
 
 ![An update from start to finish](docs/update.gif)
 
-**The wallpaper is alive.** The lighthouse is green, yellow or red like your home, and the sun, the moon and the weather follow your town. Wait long enough, and you may see a whale.
+**The wallpaper is alive.** The light in the lighthouse turns, the sun, the moon and the weather follow your town. Wait long enough, and you may see a whale.
 
 ![The same desktop wallpaper at night, by day, in the evening and in rain](docs/landscape.jpg)
 
