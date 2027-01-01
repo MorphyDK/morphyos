@@ -5,7 +5,7 @@ window.Landscape=(()=>{
 const VERT="attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}";
 const FRAG=`precision highp float;
 uniform vec2 res;uniform vec4 view;uniform float t,th,wind,day,night,cloud,rain,snow,fog,flash,pic,power,whT,gain;
-uniform vec4 W;uniform vec3 zen,hor,glow,sun,moon,phase,ccol,cdark,lamp,amb,fogc;uniform vec4 star;uniform float starT;uniform vec3 whP;uniform vec2 drift;
+uniform vec4 W;uniform vec3 zen,hor,glow,sun,moon,phase,ccol,cdark,lamp,amb,fogc;uniform vec4 star;uniform float starT;uniform vec3 whP;uniform float birds;uniform vec2 drift;
 uniform sampler2D A,B,C,D,M,N,S;
 const vec3 O=vec3(0.,7.2,0.),L=vec3(33.,20.1,88.);const float F=1.28;
 float h1(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
@@ -33,13 +33,17 @@ float wr(float u){return 2.15*pow(clamp(u*3.6,0.,1.),.45)*(1.-.60*smoothstep(.38
 vec3 wl(vec3 p){p-=whP;p.x*=sign(whT);p.xz=mat2(.90,-.436,.436,.90)*p.xz;return p;}
 float wd(vec3 w){vec3 p=wl(w);float T=abs(whT),R=mix(17.,10.,smoothstep(.62,.84,T)),h=mix(.55,2.3,smoothstep(.66,.84,T))-5.*smoothstep(.90,1.,T)-4.*(1.-smoothstep(0.,.10,T));p.y+=R-h;float a=atan(p.x,p.y),q=length(p.xy)-R,LL=25.,u=(mix(-9.,31.5,T)-a*R)/LL,c=clamp(u,0.,1.),r=wr(c);
   float b=length(vec3(q,p.z*.92,(u-c)*LL))-r;vec3 f=vec3((u-.74)*LL-.5*(q-wr(.74)),q-wr(.74)-.05,p.z);b=min(b,(length(f/vec3(.55,.36,.11))-1.)*.11);
-  float z=abs(p.z),x=(u-1.02)*LL-z*.42;float k=length(vec3(x/(1.15-.24*z),(q-.16*z)/.17,max(z-.1,0.)/3.1));b=min(b,(k-1.)*.15);return b;}
+  float z=abs(p.z),x=(u-1.02)*LL-z*.42;float k=length(vec3(x/(1.15-.24*z),(q-.24*z)/.30,max(z-.1,0.)/3.1));b=min(b,(k-1.)*.15);return b;}
 vec4 whale(vec3 o,vec3 d,float far){if(whT==0.)return vec4(0.);vec3 c=whP+vec3(0.,1.,0.)-o;float s=dot(c,d);if(length(c-d*s)>17.||s<0.)return vec4(0.);float x=max(s-15.,.1);
-  for(int i=0;i<56;i++){vec3 p=o+d*x;float g=wd(p);if(g<.02+x*.0003){if(p.y<-.12||x>far+.5)return vec4(0.);vec2 e=vec2(.05,0.);vec3 n=normalize(vec3(wd(p+e.xyy)-g,wd(p+e.yxy)-g,wd(p+e.yyx)-g));vec3 q=wl(p);float sp=fbm(q.xz*2.2+p.y);
-      vec3 l=normalize(mix(moon,sun,step(.01,day)));vec3 r=reflect(d,n);float fr=pow(1.-max(dot(-d,n),0.),3.);vec3 al=mix(vec3(.20,.27,.34),vec3(.31,.39,.47),smoothstep(.36,.72,sp));return vec4(al*(amb*(.55+.45*n.y)+ccol*1.1*max(dot(n,l),0.))+mix(hor,zen,clamp(r.y,0.,1.))*(.10+.55*fr)+ccol*pow(max(dot(r,l),0.),30.)*.55+lamp*lit(p)*.35,1.);}
-    x+=max(g*.75,.03);if(x>s+17.)break;}return vec4(0.);}
+  for(int i=0;i<90;i++){vec3 p=o+d*x;float g=wd(p);if(g<.03+x*.0005){if(p.y<-.12||x>far+.5)return vec4(0.);vec2 e=vec2(.05,0.);vec3 n=normalize(vec3(wd(p+e.xyy)-g,wd(p+e.yxy)-g,wd(p+e.yyx)-g));vec3 q=wl(p);float sp=fbm(q.xz*2.2+p.y);
+      vec3 l=normalize(mix(moon,sun,step(.01,day)));vec3 r=reflect(d,n);float fr=pow(1.-max(dot(-d,n),0.),3.);vec3 al=mix(vec3(.20,.27,.34),vec3(.31,.39,.47),smoothstep(.36,.72,sp));return vec4(al*(amb*(.55+.45*n.y)*(1.+.55*night)+ccol*(1.1+.5*night)*max(dot(n,l),0.))+vec3(.34,.42,.55)*night*fr*.38+mix(hor,zen,clamp(r.y,0.,1.))*(.10+.55*fr)+ccol*pow(max(dot(r,l),0.),30.)*.55+lamp*lit(p)*.35,1.);}
+    x+=max(g*.8,.02);if(x>s+17.)break;}return vec4(0.);}
 float blow(vec3 o,vec3 d){float T=abs(whT);if(T<.13||T>.52)return 0.;float s=(whP.z-o.z)/d.z;if(s<0.)return 0.;vec3 p=o+d*s-whP;p.x+=sign(whT)*-1.2;float g=(T-.13)/.39,y=p.y-1.1,H=7.5*min(1.,g*5.5);if(y<0.||y>H*1.15)return 0.;float w=.25+y*.20+g*1.1;p.x-=g*y*.35;
   return exp(-p.x*p.x/(w*w))*smoothstep(H*1.1,H*.5,y)*smoothstep(0.,.02,g)*pow(1.-g,1.3)*(.30+1.15*fbm(vec2(p.x*1.1,y*.8-t*2.2)));}
+/* gulls: two bent wings and a small body, sailing in wide rings around the lighthouse */
+vec2 gulls(vec2 px){float a=0.,sh=0.;for(int i=0;i<5;i++){float k=float(i),w=t*(.10+.017*k)*(k==1.||k==4.?-1.:1.)+k*1.9,dp=.5+.5*sin(w),z=mix(24.,50.,dp)*(1.-.07*k);vec2 c=vec2(1660.-90.*k,610.+38.*k)+vec2(cos(w)*(330.+75.*k),sin(w)*(62.+12.*k)+22.*sin(t*.31+k*2.));
+  vec2 q=(px-c)/z;float bank=.35*sin(w+.6);q=mat2(cos(bank),-sin(bank),sin(bank),cos(bank))*q;if(abs(q.x)>1.15||abs(q.y)>1.1)continue;float g=smoothstep(-.25,.35,sin(t*.43+k*2.3)),fl=mix(.16,.16+.55*sin(t*(7.+k*.4)+k),g),x=abs(q.x),y=-(fl*1.9*x-(fl*1.1+.22)*x*x);
+  float e=1.6/z,d=abs(q.y-y)-.105*(1.-x*x*.85),v=smoothstep(e,-e,max(d,x-1.)),b=smoothstep(e,-e,length(q*vec2(1./.13,1./.17))*.14-.14);v=max(v,b);a=max(a,v);sh=max(sh,v*(smoothstep(.68,.86,x)*.75+smoothstep(-.02,.12,q.y-y)*.25));}return vec2(a,sh);}
 vec2 wave(vec2 p){float k=.55+.75*wind;vec2 a=texture2D(S,p*.021+vec2(.006,-.011)*t).rg-.5,b=texture2D(S,p.yx*.057+vec2(-.013,.017)*t).gr-.5,c=texture2D(S,p*.17+vec2(.03,-.041)*t).rg-.5;return(a*.16+b*.15+c*.13)*k;}
 float spec(vec3 v,vec3 l,vec2 n,float s){vec3 h=normalize(l-v);vec2 q=-h.xz/max(h.y,.05)-n;return exp(-dot(q*vec2(1.25,.55),q*vec2(1.25,.55))/(s*s));}
 void main(){vec2 f=gl_FragCoord.xy/res;f.y=1.-f.y;vec2 px=view.xy+f*view.zw,u=px/vec2(2560.,1600.);float x=(2.*px.x-2560.)/1600./F,y=(1600.-2.*px.y)/1600./F;const float cp=.990901,sp=.134590;
@@ -58,6 +62,7 @@ void main(){vec2 f=gl_FragCoord.xy/res;f.y=1.-f.y;vec2 px=view.xy+f*view.zw,u=px
     w=mix(w,fogc,fog*(1.-exp(-s*.011)));c=mix(c,w,m.g);far=min(far,m.g>.5?s:far);}
   vec4 wh=whale(O,d,m.g>.5?900.:far);c=mix(c,wh.rgb,wh.a);if(whT!=0.)c=mix(c,amb*.8+.12,clamp(blow(O,d)*.8,0.,.75));
   if(starT>0.){vec2 q=mix(star.xy,star.zw,starT),e=normalize(star.zw-star.xy),v=px-q;float a=dot(v,-e),b=dot(v,vec2(-e.y,e.x));float g=a>0.?exp(-a/95.)*exp(-b*b/(1.1+1.3*max(0.,1.-a/260.))):exp(-dot(v,v)/5.);g+=exp(-dot(v,v)/60.)*.5;c+=vec3(.86,.94,1.)*g*m.r*sin(3.14159*clamp(starT,0.,1.))*1.5*(1.-.9*cloud);}
+  if(birds>.01){vec2 g=gulls(px);c=mix(c,mix(amb*.55+ccol*.42+.06,amb*.30,g.y),g.x*birds*(1.-.8*fog));}
   c=mix(c,fogc,fo);
   c+=lamp*beam(O,d,gr>.5?far:900.)*.42*(1.-.78*day)*(1.+fog*.8+rain*.3);
   /* the lamp itself: this is where you see how your home is doing */
@@ -104,13 +109,13 @@ function start(box,o){
     const dt=Math.min(.2,Math.max(0,(ms-was)/1e3))*(live?1:0);was=ms;last=s.key;T+=dt;size();
     const W=Math.min(2560,1600*innerWidth/innerHeight),H=W*innerHeight/innerWidth,x0=W<1500?Math.min(2560-W,Math.max(0,1610-W/2)):W<2560?(2560-W)/2:0,y0=(1600-H)/2;
     let q=scene({now:Date.now(),lat:52,lon:10,...s});const pic=s.pic?1:0;if(pic){const P={aurora:[rgb(6,16,44),rgb(40,150,140),rgb(50,120,118)],dusk:[rgb(48,54,140),rgb(214,140,150),rgb(150,104,112)],moon:[rgb(18,34,88),rgb(92,120,160),rgb(66,84,116)]}[s.pic]||[];q={...q,W:[1,0,0,0],zen:P[0],hor:P[1],amb:P[2],ccol:P[2],day:s.pic==="dusk"?.35:0,night:1,cloud:0,sun:dir(.9,.2),moon:dir(-.33,.43)};s.rain=s.snow=s.fog=0}
-    let ok=need("map.webp",4);if(pic){want[0]=s.pic+".jpg";ok=need(s.pic+".jpg",0)&&ok}else q.W.forEach((w,i)=>{if(w>.002){want[i]=S[i];ok=need(S[i],i)&&ok}});if(!ok){if(!shown)return true;if(has[0]&&!pic&&has[0]!==S[0]||pic&&has[0]!==s.pic+".jpg")return true}
+    let ok=need("map.webp",4);if(pic){want[0]=s.pic+".jpg";ok=need(s.pic+".jpg",0)&&ok}else q.W.forEach((w,i)=>{if(s.all){want[i]=S[i];need(S[i],i)}if(w>.002){want[i]=S[i];ok=need(S[i],i)&&ok}});if(!ok){if(!shown)return true;if(has[0]&&!pic&&has[0]!==S[0]||pic&&has[0]!==s.pic+".jpg")return true}
     const c=s.lamp;lampc=lampc&&live?mx(lampc,c,Math.min(1,dt*2.2)):c;th+=dt*(s.speed||.42);const wi=Math.min(1,(s.wind??4)/16);drift[0]+=dt*(.0016+.010*wi);drift[1]+=dt*.0012;
     if(live&&!star&&(nextStar-=dt)<0&&q.night>.6&&q.cloud<.75)star={t:0,x:x0+W*(.12+Math.random()*.6),y:60+Math.random()*260,d:Math.random()<.5?-1:1};if(star){star.t+=dt/.95;if(star.t>=1){star=0;nextStar=140+Math.random()*260}}
-    if(live&&!whale&&(nextWhale-=dt)<0)whale={t:.001,d:Math.random()<.5?-1:1,z:54+Math.random()*10,u:.28+Math.random()*.34};if(whale){whale.t+=dt/15;if(whale.t>=1){whale=0;nextWhale=380+Math.random()*520}}
+    if(live&&!whale&&(nextWhale-=dt)<0)whale={t:.001,d:Math.random()<.5?-1:1,z:40+Math.random()*8,u:.26+Math.random()*.34};if(whale){whale.t+=dt/19;if(whale.t>=1){whale=0;nextWhale=380+Math.random()*520}}
     f("res",cv.width,cv.height);f("view",x0,y0,W,H);f("t",T);f("th",th%(2*Math.PI));f("wind",wi);f("pic",pic);f("W",...q.W);for(const k of["zen","hor","glow","sun","moon","phase","ccol","cdark","amb","fogc"])f(k,...q[k]);for(const k of["day","night","cloud","power","gain"])f(k,q[k]);f("lamp",...lampc);f("drift",...drift.map(x=>x%256));
     f("rain",s.rain||0);f("snow",s.snow||0);f("fog",s.fog||0);f("flash",live&&s.thunder&&Math.sin(T*.9)+Math.sin(T*.37+1)>1.86&&Math.random()<.6?.5:0);
-    if(star){const e=star.t*1.0,X=star.x,Y=star.y;f("star",X,Y,X+star.d*620,Y+230);f("starT",Math.max(.001,e))}else f("starT",0);
+    f("birds",pic?(s.pic==="dusk"?1:0):st(.35,.8,q.day)*(1-Math.min(1,(s.rain||0)*1.6+(s.snow||0))));if(star){const e=star.t*1.0,X=star.x,Y=star.y;f("star",X,Y,X+star.d*620,Y+230);f("starT",Math.max(.001,e))}else f("starT",0);
     if(whale){const px=x0+W*whale.u,X=(2*px-2560)/1600/1.28*whale.z;f("whP",X,0,whale.z);f("whT",whale.d*Math.max(.001,whale.t))}else{f("whP",0,0,60);f("whT",0)}
     const b=performance.now();gl.drawArrays(gl.TRIANGLES,0,3);cur=q;
     /* a computer without a real graphics card (a virtual machine, say) gets a smaller picture, and then one that stands still */
