@@ -305,6 +305,26 @@ class Parts(unittest.TestCase):
         finally:
             server._meteo = real
 
+    def test_nas_restart(self):
+        """A quick restart of a NAS is told once, and not when MorphyOS itself starts"""
+        import server
+        said, box = [], {"ok": True, "name": "nas1", "always": True, "uptime": 90000}
+        keep = server.TEL.tell, server.faults, server.write_json, server.read_json, server.R["nas"], dict(server._h)
+        server.TEL.tell, server.faults, server.write_json, server.read_json = lambda *a, **k: said.append(a[1]), lambda cfg: ([], set()), lambda *a: None, lambda n, d: d
+        server._h["events"], server.R["nas"] = None, [box]
+        try:
+            server.watch({})
+            box["uptime"] = 90005
+            server.watch({})
+            self.assertEqual(said, [])
+            box["uptime"] = 20
+            server.watch({})
+            server.watch({})
+            self.assertEqual(said, ["🔄 nas1 was restarted"])
+        finally:
+            server.TEL.tell, server.faults, server.write_json, server.read_json, server.R["nas"] = keep[:5]
+            server._h.update(keep[5])
+
     def test_versions(self):
         """The version, the news and the script for the machines agree with each other"""
         root = os.path.join(home.HERE, "..")

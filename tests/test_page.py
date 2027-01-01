@@ -61,6 +61,7 @@ class Page(unittest.TestCase):
         tab.click("[data-box=proxmox] .ring")
         tab.wait_for_selector(".win.act .pts")
         self.assertIn("local", tab.inner_text(".win.act .wb"))
+        self.assertIn("landscape.js?" + open(os.path.join(home.HERE, "..", "VERSION"), encoding="utf-8").read().strip(), tab.evaluate("[...document.scripts].map(s=>s.src).join()"), "an old landscape could be kept after an update")
         self.assertTrue(tab.evaluate("typeof Landscape=='object'&&Landscape.scene({now:Date.parse('2027-01-01T12:00Z'),lat:56,lon:10}).day==1&&Landscape.scene({now:Date.parse('2027-01-01T23:00Z'),lat:56,lon:10}).night==1"), "the landscape does not know day from night")
         self.assertEqual(self.errors, [])
 

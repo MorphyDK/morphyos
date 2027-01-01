@@ -126,5 +126,5 @@ function start(box,o){
     if(!cv.isConnected&&ok){box.append(cv);requestAnimationFrame(()=>cv.classList.add("on"));o.ready?.()}return true}
   cv.addEventListener("webglcontextlost",e=>{e.preventDefault();o.fail?.(Error("lost"))});
   let on=true;(function loop(ms){if(!on)return;const w=document.hidden||o.rest?.();if(!w)try{draw(ms||0)}catch(e){on=false;o.fail?.(e)}w||slow||!o.state()?.moving?setTimeout(()=>requestAnimationFrame(loop),w?600:400):requestAnimationFrame(loop)})(0);
-  return{star(){if(!cur||cur.night<.6||cur.cloud>.75)return false;nextStar=0;return true},whale(){nextWhale=0},redraw(){was=-1e9},slow:()=>!!slow,stop(){on=false;cv.remove()},_:{set(k){if(k.T!=null)T=k.T;if(k.th!=null)th=k.th;if(k.whale)whale=k.whale;if(k.star)star=k.star;n=99;was=-1e9},shot(ms){cur=null;was=ms-1;return draw(ms)},cv}}}
+  return{star(){if(!cur||cur.night<.6||cur.cloud>.75)return false;nextStar=0;return true},whale(){whale={t:.001,d:Math.random()<.5?-1:1,z:41,u:innerWidth<700?.5:.40}},redraw(){was=-1e9},slow:()=>!!slow,stop(){on=false;cv.remove()},_:{set(k){if(k.T!=null)T=k.T;if(k.th!=null)th=k.th;if(k.whale)whale=k.whale;if(k.star)star=k.star;n=99;was=-1e9},shot(ms){cur=null;was=ms-1;return draw(ms)},cv}}}
 return{start,scene,sunAt,age}})();

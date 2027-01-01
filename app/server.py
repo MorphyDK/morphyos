@@ -1116,8 +1116,18 @@ def watch(cfg):
                         note("up", "", face(cfg, g)["name"] + " was restarted", when=b)
                     if k not in boots or abs(b - boots[k]) > 120:
                         boots[k] = b
-            for k in [k for k in boots if k != "host" and k not in on]:
+            for k in [k for k in boots if k != "host" and k[:4] != "nas:" and k not in on]:
                 del boots[k]
+        for b in R["nas"]:                   # a restart can be over before anybody would call it a fault, and you still want to know
+            if b["ok"] and isinstance(b.get("uptime"), int) and b["always"]:
+                k, start = "nas:" + b["name"], now - b["uptime"]
+                old = w["boot"].get(k)
+                if old is None or start - old > 120:
+                    w["boot"][k] = start
+                    if old is not None and b["uptime"] < 1800:
+                        note("up", "", f"{b['name']} was restarted", when=start)
+                        if not any(x[1] == f"{b['name']} answers again" for x in good) and k not in phone.settings(cfg)["mute"]:
+                            TEL.tell("down", f"🔄 {b['name']} was restarted", "It is running again")
         TEL.faults(bad, good)
         if json.dumps(w, sort_keys=True) != before:
             write_json("watch.json", w)
