@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PASSWORD = "only-for-the-tests"
 SECRET = "11111111-2222-3333-4444-555555555555"
 MACHINES = {101: ("plex", "lxc"), 102: ("web", "lxc"), 103: ("windows11", "qemu"), 104: ("my<b>box", "lxc")}      # the last one tries to be nasty
-PVE, NTFY, HTTP, HTTPS = 18006, 18007, 18080, 18443
+PVE, NTFY, HTTP, HTTPS, PLEX = 18006, 18007, 18080, 18443, 18008
 
 
 class Proxmox(BaseHTTPRequestHandler):
@@ -49,6 +49,8 @@ class Proxmox(BaseHTTPRequestHandler):
             return self.reply([{"storage": "local", "type": "dir", "content": "images", "active": 1, "enabled": 1, "used": 20 * gb, "total": 100 * gb}])
         if p == "/nodes/pve/apt/update":
             return self.reply([{"Package": "curl"}, {"Package": "openssl"}])
+        if p == "/nodes/pve/lxc/101/interfaces":
+            return self.reply([{"name": "eth0", "inet": "10.9.9.101/24", "inet6": ""}])
         return self.reply([])
 
     def reply(self, data, code=200):
@@ -73,6 +75,21 @@ class Ntfy(BaseHTTPRequestHandler):
         self.wfile.write(b"{}")
 
 
+class Plex(BaseHTTPRequestHandler):
+    """A program in a machine. It can crash while the machine runs on: then its door may even be open, with nobody behind it."""
+    alive = True
+
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        if not Plex.alive:
+            return self.connection.close()
+        self.send_response(401)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+
 class Quiet(ThreadingHTTPServer):
     def handle_error(self, *_):              # somebody hung up: that is a part of some tests
         pass
@@ -83,12 +100,12 @@ class Home:
         self.dir = tempfile.TemporaryDirectory(prefix="morphyos-test-")
         self.state = os.path.join(self.dir.name, "state")
         os.mkdir(self.state)
-        self.env = {**os.environ, "MORPHYOS_STATE": self.state, "no_proxy": "*"}
+        self.env = {**os.environ, "MORPHYOS_STATE": self.state, "PLEX": str(PLEX), "no_proxy": "*"}
         crt, key = (os.path.join(self.dir.name, n) for n in ("pve.crt", "pve.key"))
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=pve", "-keyout", key, "-out", crt], check=True, capture_output=True)
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(crt, key)
-        self.servers = [Quiet(("127.0.0.1", PVE), Proxmox), Quiet(("127.0.0.1", NTFY), Ntfy)]
+        self.servers = [Quiet(("127.0.0.1", PVE), Proxmox), Quiet(("127.0.0.1", NTFY), Ntfy), Quiet(("127.0.0.1", PLEX), Plex)]
         self.servers[0].socket = tls.wrap_socket(self.servers[0].socket, server_side=True)
         for s in self.servers:
             threading.Thread(target=s.serve_forever, daemon=True).start()

@@ -6,7 +6,7 @@ import time
 import unittest
 
 import home
-from home import HTTPS, NTFY, PASSWORD, PVE, SECRET, Ntfy, Proxmox, Visitor, every_change, until
+from home import HTTPS, NTFY, PASSWORD, PVE, SECRET, Ntfy, Plex, Proxmox, Visitor, every_change, until
 
 sys.path.insert(0, os.path.join(home.HERE, "..", "app"))
 import backup  # noqa: E402
@@ -91,6 +91,28 @@ class Server(unittest.TestCase):
         history = " ".join(e["x"].lower() for e in self.me.get("/api/state")[1]["events"])
         self.assertIn("web is down", history)
         self.assertIn("web is up again", history)
+
+    def test_07b_crashed(self):
+        """A program that crashes while its machine runs on comes on your phone too, and not while the machine is off"""
+        titles, plex = (lambda: " | ".join(m["title"] for m in Ntfy.got)), lambda: next(g for g in self.me.get("/api/state")[1]["guests"] if g["id"] == 101)
+        self.assertEqual(self.me.post("machine", {"id": "101", "url": "http://10.9.9.101:32400/web", "watch": True})[0], 200)
+        doors = os.path.join(self.home.state, "doors.json")
+        self.assertTrue(until(lambda: os.path.exists(doors) and "32400" in open(doors, encoding="utf-8").read()), "the page was never seen")
+        Plex.alive = False
+        try:
+            self.assertTrue(until(lambda: "Plex does not answer" in titles()), titles())
+            self.assertTrue(plex()["deaf"] and plex()["on"])
+        finally:
+            Plex.alive = True
+        self.assertTrue(until(lambda: "Plex answers again" in titles()), titles())
+        self.assertEqual(self.me.post("machine", {"id": "101", "url": "http://10.9.9.101:32400/web", "watch": False})[0], 200)
+        Plex.alive = False
+        try:
+            time.sleep(5)
+            self.assertFalse(plex()["deaf"])
+        finally:
+            Plex.alive = True
+            self.me.post("machine", {"id": "101"})
 
     def test_08_proxmox_gone(self):
         """When Proxmox does not answer, MorphyOS says so and does not blame the machines"""

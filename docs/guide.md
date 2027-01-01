@@ -45,7 +45,7 @@ Know it when a machine stops, the power goes, a backup fails, a disk is in troub
 3. Press **+** in the app and paste the topic from MorphyOS
 4. Press **Send a test**
 
-- Something must be wrong for two minutes before you hear about it, so a quick restart is quiet. A power cut is told at once
+- Something must be wrong for one minute before you hear about it, so a quick restart is quiet. A power cut is told at once
 - **No sound at night** still lets a power cut and wrong passwords make a sound
 - **Working on something?** Pause it for an hour, or eight
 - **If the whole Proxmox host stops, MorphyOS stops too**, and can't tell you. You get a message when it is running again

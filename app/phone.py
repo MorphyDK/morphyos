@@ -18,7 +18,7 @@ import zoneinfo
 
 SERVER = "https://ntfy.sh"
 KINDS = ("down", "power", "backup", "disk", "login", "updates")
-WAIT = 120                                   # seconds something must be wrong before the phone hears about it (a power cut: at once)
+WAIT = 60                                    # seconds something must be wrong before the phone hears about it (a power cut: at once)
 LOUD = ("power", "login")                    # these come through a pause, and with sound at night
 FILE = "phone.json"
 MUTE = re.compile(r"vm:\d{1,9}|svc:[0-9a-f]{1,16}|nas:[^\x00-\x1f:]{1,60}")
@@ -85,7 +85,7 @@ def kind_of(key):
 
 def muted(p, key):
     k = key.split(":")
-    return f"{'vm' if k[0] == 'bk' else k[0]}:{k[1]}" in p["mute"] if len(k) > 1 else False
+    return f"{'vm' if k[0] in ('bk', 'app') else k[0]}:{k[1]}" in p["mute"] if len(k) > 1 else False
 
 
 def wants(p, key):

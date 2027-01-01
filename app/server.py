@@ -18,6 +18,7 @@ import contextlib
 import functools
 import hashlib
 import hmac
+import http.client
 import http.cookies
 import json
 import os
@@ -454,7 +455,7 @@ def port_open(host, port):
 
 now_ = lambda: int(time.time())
 R = {"node": None, "guests": [], "err": "", "at": 0, "ips": {}, "web": {}, "storage": [], "disks": [], "next": None, "log": {}, "pvepbs": [], "host": None,
-     "ups": None, "nas": [], "pbs": None, "cpu": {}, "plex": None, "seen": 0, "svc": {}, "latest": "", "coming": [], "pihole": None, "rdp": set(), "sky": None}
+     "ups": None, "nas": [], "pbs": None, "cpu": {}, "plex": None, "seen": 0, "svc": {}, "latest": "", "coming": [], "pihole": None, "rdp": set(), "sky": None, "deaf": set()}
 _pbs_state = {}
 _lock = threading.RLock()
 
@@ -581,6 +582,75 @@ def do_services(cfg):
         res = dict(pool.map(one, todo))
     with _lock:
         R["svc"] = res
+
+
+# A machine can run while the program in it has crashed. So MorphyOS also knocks on the web page of each machine, and waits
+# for a real answer. Only pages that have answered MorphyOS before are watched: a firewall may let you through, but not MorphyOS.
+
+def answers(url):
+    """Does a program answer here? Any answer will do, also "log in first". A door that is open with nobody behind it will not."""
+    host, port = url_host(url)
+    kind = {"timeout": 8} if url.startswith("http:") else {"timeout": 8, "context": ssl._create_unverified_context()}      # only a knock: nothing is sent, and nothing in the answer is used
+    con = (http.client.HTTPConnection if url.startswith("http:") else http.client.HTTPSConnection)(host, port, **kind)
+    try:
+        con.request("GET", re.sub(r"^https?://[^/?#]+", "", url).partition("#")[0] or "/", headers={"User-Agent": "MorphyOS"})
+        return con.getresponse().status not in (502, 503, 504)
+    except (http.client.RemoteDisconnected, ssl.SSLEOFError):
+        return False
+    except (http.client.HTTPException, ssl.SSLError):
+        return True                          # it said something, only not in a way we know
+    except OSError:
+        return False
+    finally:
+        con.close()
+
+
+def do_doors(cfg):
+    if not R["node"] or R["err"]:
+        return
+    known, now, plex = read_json("doors.json", {}), now_(), cfg.get("plex")
+    todo = {}
+    for g in list(R["guests"]):
+        k, ips = str(g["id"]), R["ips"].get(str(g["id"])) or []
+        own = (cfg.get("machines") or {}).get(k) or {}
+        if g["status"] != "running" or not ips or own.get("watch") is False:
+            continue
+        pages = [u for u in (R["web"].get(g["id"]), own.get("url")) if u and url_host(u)[0] in ips]
+        old = known.get(k) if isinstance(known.get(k), dict) else {}
+        if old.get("url") and url_host(old["url"])[0] in ips:
+            pages.insert(0, old["url"])
+        elif plex and plex in ips:           # Plex is connected, so it belongs here, also when it has not answered yet
+            pages.insert(0, f"http://{plex}:32400/web")
+            old = {"url": pages[0], "at": now}
+        else:
+            old = {}
+        if pages:
+            todo[k] = (list(dict.fromkeys(pages)), old)
+    def one(item):
+        k, (pages, old) = item
+        return k, old, next((u for u in pages if answers(u)), None)
+    deaf, new = set(), {k: v for k, v in known.items() if any(str(g["id"]) == k for g in R["guests"])}
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for k, old, url in pool.map(one, todo.items()):
+            if url:
+                new[k] = {"url": url, "at": now if now - old.get("at", 0) > 3600 or url != old.get("url") else old["at"]}
+            elif old.get("url"):
+                if now - old["at"] > 7 * 86400:            # a week without an answer: it was taken away on purpose
+                    new.pop(k, None)
+                else:
+                    new[k] = old
+                    deaf.add(k)
+    with _lock:
+        R["deaf"] = deaf
+    if new != known:
+        write_json("doors.json", new)
+
+
+def deaf(g):
+    """It runs, but the program in it does not answer. Not while it starts, is updated or is backed up."""
+    k, j = str(g["id"]), UP.job
+    return (k in R["deaf"] and g["status"] == "running" and g["uptime"] > 180 and not g["lock"] and UP.calm.get(k, 0) < time.time() and
+            not (j["running"] and j["g"].get(k, {}).get("state") == "running"))
 
 
 REPO_VERSION = "https://raw.githubusercontent.com/MorphyDK/morphyos/main/VERSION"
@@ -848,6 +918,8 @@ def faults(cfg):
             for g in R["guests"]:
                 n = face(cfg, g)["name"]
                 if g["status"] == "running":
+                    if deaf(g):
+                        out.append((f"app:{g['id']}", "pve", "bad", f"{n} does not answer", f"{n} answers again", "The machine runs, but the program in it does not answer", True))
                     continue
                 if UP.calm.get(str(g["id"]), 0) > time.time():
                     out.append((f"vm:{g['id']}", "pve", "warn", f"{n} is restarting", "", "", False))
@@ -1019,6 +1091,8 @@ def watch(cfg):
             if o["src"] in dead or o["said"] and time.time() - _born < SETTLE:
                 continue                     # nobody can tell right now: it is not fine just because we can't see it
             del opened[key]
+            if key[:4] == "app:" and key[4:] in on and not (on.get(key[4:]) and key[4:] not in R["deaf"]):
+                continue                     # it was stopped, or is being updated: that is not the same as fine
             if o["said"] and o["fine"] and (not key.startswith("vm:") or on.get(key[3:])):
                 note("pr", "", o["fine"], ("Down for " if key[:3] == "vm:" else "It lasted ") + dur(now - o["since"]))
                 if o.get("tel", "-") != "-" and phone.wants(tel, key) is not None:
@@ -1067,7 +1141,7 @@ def build(cfg):
                            "ip": (R["ips"].get(str(g["id"])) or [""])[0], "on": on, "cpu": round(g["cpu"], 1) if on else 0,
                            "mem": round(g["mem"] / GB, 3) if on else 0, "max": round(g["maxmem"] / GB, 3),
                            "disk": round(g["disk"] / GB, 1) if g["type"] == "lxc" and g["disk"] else None, "dmax": round(g["maxdisk"] / GB),
-                           "up": g["uptime"], "keep": g["onboot"], "busy": bool(g["lock"]), "bk": last_backup(g["id"]),
+                           "up": g["uptime"], "deaf": deaf(g), "keep": g["onboot"], "busy": bool(g["lock"]), "bk": last_backup(g["id"]),
                            "h": list(R["cpu"].get(g["id"]) or []), **UP.view(g["id"]), "rdp": on and g["id"] in R["rdp"], "web": ((cfg.get("machines") or {}).get(str(g["id"])) or {}).get("url") or R["web"].get(g["id"]) if on else None})
         local = [s for s in R["storage"] if not s["shared"]]
         p, u, bk = R["pbs"], R["ups"], None
@@ -1145,8 +1219,8 @@ def every(sec, fn, first=0):
 
 
 def start_readings():
-    for sec, fn, first in ((10, do_pve, 0), (10, do_ups, 0), (60, do_nas, 0), (60, do_pbs, 0), (5, build, 1),
-                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (600, do_host, 6), (3, do_plex, 2), (30, do_pihole, 2), (30, do_services, 1), (20, do_sky, 2), (3600, do_latest, 20), (21600, do_logos, 4), (600, do_updates, 25), (86400, do_old, 60), (60, do_phone, 5)):
+    for sec, fn, first in ((10, do_pve, 0), (10, do_ups, 0), (30, do_nas, 0), (60, do_pbs, 0), (5, build, 1),
+                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (600, do_host, 6), (3, do_plex, 2), (30, do_pihole, 2), (30, do_services, 1), (20, do_doors, 8), (20, do_sky, 2), (3600, do_latest, 20), (21600, do_logos, 4), (600, do_updates, 25), (86400, do_old, 60), (60, do_phone, 5)):
         every(sec, fn, first)
 
 
@@ -2300,6 +2374,8 @@ def save_machine(a):
         raise No("Unknown machine")
     own = {"name": clean_name(a.get("name")), "g": a.get("g") if a.get("g") in GLYPHS else "", "color": a.get("color") if a.get("color") in COLOURS else "", "url": url_ok(a.get("url"), True), "logo": logo_choice(a)}
     own = {k: x for k, x in own.items() if x}
+    if a.get("watch") is False:
+        own["watch"] = False
     def go(c):
         m = c.setdefault("machines", {})
         m.pop(gid, None)
