@@ -49,6 +49,22 @@ class Server(unittest.TestCase):
         for what in {*every_change(), *THEIRS}:
             self.assertEqual(self.me.post(what, header=False)[0], 403, what)
 
+    def test_03b_squeezed(self):
+        """The page is sent small, and what is yours is never squeezed or kept by others"""
+        import gzip
+        import http.client
+        import ssl
+        for path, small in (("/", True), ("/lib/landscape.js", True), ("/wallpapers/map.webp", False), ("/api/hello", False)):
+            con = http.client.HTTPSConnection("127.0.0.1", HTTPS, context=ssl._create_unverified_context(), timeout=10)
+            con.request("GET", path, headers={"Accept-Encoding": "gzip"})
+            r = con.getresponse()
+            body = r.read()
+            self.assertEqual((r.status, r.getheader("Content-Encoding") == "gzip"), (200, small), path)
+            self.assertEqual(r.getheader("Cross-Origin-Resource-Policy"), "same-origin")
+            if small:
+                self.assertGreater(len(gzip.decompress(body)), len(body) * 2)
+            con.close()
+
     def test_04_password_again(self):
         """Important things ask for the password again"""
         for what in THEIRS:
@@ -361,6 +377,16 @@ class Parts(unittest.TestCase):
         finally:
             server.TEL.tell, server.faults, server.write_json, server.read_json, server.R["nas"] = keep[:5]
             server._h.update(keep[5])
+
+    def test_words(self):
+        """Faults are told in words for people, and something that stops all the time goes quiet"""
+        import server
+        self.assertEqual(server.plain("[Errno 111] Connection refused"), "It is there, but nobody opens. It may be starting")
+        self.assertEqual(server.plain("Cannot reach Proxmox: [Errno 113] No route to host"), "Cannot reach Proxmox: It can't be found on the network")
+        self.assertEqual((server.plain(None), server.plain("[Errno 5] Something else")), ("", "Something else"))
+        w = {}
+        self.assertEqual([server.often(w, "vm:1", t) for t in (0, 100, 200, 300, 400)], [1, 2, 3, 4, 5])
+        self.assertEqual((server.often(w, "vm:2", 500), server.often(w, "cut", 500), server.often(w, "vm:1", 9000)), (1, 1, 1))
 
     def test_versions(self):
         """The version, the news and the script for the machines agree with each other"""

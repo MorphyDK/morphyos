@@ -72,6 +72,7 @@ Use different ones.
 - **The backup file** is locked with AES-256 and a password you choose. Your MorphyOS password and your two-factor login are not in it
 - **Pi-hole:** an app password that can't change its settings, over https. If your firewall only lets port 80 through, you can choose to go without encryption, and MorphyOS tells you what that means
 - **The weather**, and the sky over the desktop, is off until you choose a town. Then MorphyOS, not your browser, asks Open-Meteo at most four times an hour, and only while somebody has the desktop open. They see your home's internet address and a place rounded to about 10 km
+- **The service itself** runs as its own user without a login, may only write in its own folder, and can only use the kinds of network it needs
 - **Logos** are fetched by MorphyOS, not by your browser. GitHub can see which ones your address asks for. Turn them off in Settings if you don't want that
 
 ## What you should do yourself

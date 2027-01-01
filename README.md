@@ -4,7 +4,7 @@
 
 [![Tests](https://github.com/MorphyDK/morphyos/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/MorphyDK/morphyos/actions/workflows/tests.yml)
 
-![A tour of the desktop](docs/tour.gif)
+<img src="docs/tour.webp" width="900" alt="A tour of the desktop: log in, open Plex, see the weather, and a whole year in a few seconds">
 
 Your Proxmox machines are icons on a desktop. Click one to see how it is doing, update it, log in to it, or open its screen. It works on your computer and on your phone, and nothing is installed on the Proxmox host.
 
@@ -22,19 +22,19 @@ Your Proxmox machines are icons on a desktop. Click one to see how it is doing, 
 | **Terminal** | Simple words like `status`, and real `ssh` to your own machines |
 | **Screens** | The desktop of Windows or Ubuntu in a window, with keyboard and mouse |
 | **Backups** | What is safe and what is not, also from Proxmox Backup Server |
-| **Around it** | NAS drives, a UPS, Pi-hole, who is watching Plex, and your own services |
+| **Around it** | NAS drives, a UPS, Pi-hole, who is watching Plex, the weather, and your own services |
 | **History** | What stopped, when it came back, power cuts and logins |
-| **Your look** | Drag and drop, your own wallpaper, clear glass, real logos |
+| **Your look** | A living landscape or your own picture, drag and drop, clear glass, real logos |
 
-**The lighthouse tells you how it is going.** Warm white: all good. Orange: something to look at. Red: something is down.
+**The lighthouse tells you how it is going.** Warm white: all good. Orange: something to look at. Red: something is down. At sea, a light is off by day, but orange and red always burn.
 
 | A real desktop in a window | On a phone |
 |---|---|
 | <img src="docs/screen.jpg" width="560" alt="The screen of a virtual machine in a window"> | <img src="docs/phone.jpg" width="190" alt="MorphyOS on a phone"> |
 
-![An update from start to finish](docs/update.gif)
+![An update from start to finish](docs/update.webp)
 
-**The wallpaper is alive.** The light in the lighthouse turns, and the sun, the moon, the weather and the seasons follow your town. Wait long enough, and you may see a whale.
+**The wallpaper is alive.** The light in the lighthouse turns, and the sun, the moon, the weather and the seasons follow your town. Wait long enough, and you may see a whale. It is drawn by your own graphics card, and one switch turns the movement off.
 
 ![The same wallpaper on a winter night, a spring evening, a summer day and in autumn](docs/landscape.jpg)
 

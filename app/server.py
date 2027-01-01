@@ -16,6 +16,7 @@ import argparse
 import base64
 import contextlib
 import functools
+import gzip
 import hashlib
 import hmac
 import http.client
@@ -572,11 +573,10 @@ def do_ups(cfg):
 
 
 def do_services(cfg):
-    """Does each service answer on its address? Only a knock on the door, nothing is sent."""
+    """Does each service answer on its address? An open door is not enough: a program must say something."""
     def one(v):
-        host, port = url_host(v["url"])
         start = time.time()
-        return v["id"], (int((time.time() - start) * 1000) if port_open(host, port) else None)
+        return v["id"], (int((time.time() - start) * 1000) if answers(v["url"]) else None)
     todo = cfg.get("services") or []
     with ThreadPoolExecutor(max_workers=8) as pool:
         res = dict(pool.map(one, todo))
@@ -1004,12 +1004,23 @@ def dur(s):
 
 
 def note(kind, colour, text, extra="", when=None):
-    ev = _h["events"]
-    ev.append({"t": int(when or now_()), "k": kind, "c": colour, "x": text[:160], "n": str(extra)[:300]})
-    ev.sort(key=lambda e: e["t"])
-    old = now_() - KEEP_DAYS * 86400
-    _h["events"] = [e for e in ev if e["t"] > old][-KEEP_MAX:]
-    write_json("history.json", _h["events"])
+    with _lock:
+        ev = _h["events"]
+        if ev is None:
+            return
+        ev.append({"t": int(when or now_()), "k": kind, "c": colour, "x": text[:160], "n": plain(extra)[:300]})
+        ev.sort(key=lambda e: e["t"])
+        old = now_() - KEEP_DAYS * 86400
+        _h["events"] = [e for e in ev if e["t"] > old][-KEEP_MAX:]
+        write_json("history.json", _h["events"])
+
+
+WORDS = {111: "It is there, but nobody opens. It may be starting", 113: "It can't be found on the network", 101: "MorphyOS has no network", 110: "No answer", 104: "It hung up", -2: "Its name can't be found", -3: "Its name can't be found"}
+
+
+def plain(text):
+    """What the computer says, in words for people: "[Errno 111] Connection refused" helps nobody."""
+    return re.sub(r"\[Errno (-?\d+)\] [^\[\]:;.]*", lambda m: WORDS.get(int(m[1]), m[0].split("] ", 1)[1]), "" if text is None else str(text)).replace("timed out", "No answer")
 
 
 def _changed():
@@ -1057,6 +1068,20 @@ _full_check = {"t": 0}
 UP.halt = lambda: "The power is out. Updates wait until it is back" if (R["ups"] or {}).get("onBattery") else ""
 
 
+OFTEN = 4                                    # so many times in an hour the same thing may call you. Then it is quiet for a while
+
+
+def often(w, key, now):
+    """Something that stops and starts all the time must not fill your phone. How many times within the last hour, this one too?"""
+    if key == "cut":
+        return 1
+    f = w.setdefault("often", {})
+    for k in [k for k, t in f.items() if not t or now - t[-1] > 3600]:
+        del f[k]
+    f[key] = [t for t in f.get(key, []) if now - t < 3600][-20:] + [now]
+    return len(f[key])
+
+
 def watch(cfg):
     with _lock:
         if _h["events"] is None:
@@ -1081,10 +1106,11 @@ def watch(cfg):
                 note("pr", level, text, extra, o["since"])
             if save and now - o["since"] >= (0 if key == "cut" else phone.WAIT) and (not o.get("tel") or key == "cut" and level == "bad" and o["tel"] != text):
                 want = phone.wants(tel, key)
-                if want:
-                    bad.append((phone.kind_of(key), text, level == "bad", o["since"]))
+                n = often(w, key, now) if want else 0
+                if want and n <= OFTEN:
+                    bad.append((phone.kind_of(key), text + (f", {n} times in an hour. Quiet about it for a while" if n == OFTEN else ""), level == "bad", o["since"]))
                 if want is not False:        # None: you don't want to hear about it, so not when it is fine again either
-                    o["tel"] = text if want else "-"
+                    o["tel"] = text if want and n < OFTEN else "-"
         live = {f[0] for f in found}
         for key in [k for k in opened if k not in live]:
             o = opened[key]
@@ -1095,7 +1121,7 @@ def watch(cfg):
                 continue                     # it was stopped, or is being updated: that is not the same as fine
             if o["said"] and o["fine"] and (not key.startswith("vm:") or on.get(key[3:])):
                 note("pr", "", o["fine"], ("Down for " if key[:3] == "vm:" else "It lasted ") + dur(now - o["since"]))
-                if o.get("tel") != "-" and phone.wants(tel, key) is not None:      # also when it was over before the phone was told: what is in the history, you hear about
+                if o.get("tel") != "-" and phone.wants(tel, key) is not None and (o.get("tel") or often(w, key, now) < OFTEN):      # also when it was over before the phone was told: what is in the history, you hear about
                     good.append((phone.kind_of(key), o["fine"], ("Down for " if key[:3] == "vm:" else "It lasted ") + dur(now - o["since"])))
                 w["boot"].pop(key[3:], None) if key[:3] == "vm:" else None
         if R["node"] and not R["err"]:
@@ -1131,7 +1157,7 @@ def watch(cfg):
         TEL.faults(bad, good)
         if json.dumps(w, sort_keys=True) != before:
             write_json("watch.json", w)
-        return [{"lvl": f[2], "x": f[3], "n": f[5]} for f in found]
+        return [{"lvl": f[2], "x": f[3], "n": plain(f[5])} for f in found]
 
 
 # ---------------------------------------------------------------- everything the page shows, made once per round
@@ -1373,6 +1399,17 @@ class Server(ThreadingHTTPServer):
         pass                                 # a device that doesn't trust the certificate yet hangs up: normal noise
 
 
+_gz = {}
+
+
+def squeezed(name, body):
+    """The page and its programs are a third of the size on the way, which helps on a phone away from home."""
+    sha = hashlib.sha256(body).digest()
+    if _gz.get(name, (None,))[0] != sha:
+        _gz[name] = (sha, gzip.compress(body, 6))
+    return _gz[name][1]
+
+
 class Base(BaseHTTPRequestHandler):
     timeout = 60
     server_version, sys_version = "MorphyOS", ""
@@ -1381,8 +1418,17 @@ class Base(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-    def send(self, body, kind="application/json; charset=utf-8", code=200, csp="default-src 'none'; frame-ancestors 'none'", keep="no-store", extra=()):
+    def send(self, body, kind="application/json; charset=utf-8", code=200, csp="default-src 'none'; frame-ancestors 'none'", keep="no-store", extra=(), small=None):
+        """small: a name for something that is the same for everybody, and may be squeezed on the way. Never for anything of yours."""
         self.send_response(code)
+        extra = [*extra, ("Cross-Origin-Opener-Policy", "same-origin"), ("Permissions-Policy", "camera=(), microphone=(), geolocation=()")]
+        if not any(k == "Cross-Origin-Resource-Policy" for k, _ in extra):
+            extra.append(("Cross-Origin-Resource-Policy", "same-origin"))
+        if small:
+            extra.append(("Vary", "Accept-Encoding"))
+            if "gzip" in (self.headers.get("Accept-Encoding") or ""):
+                body = squeezed(small, body)
+                extra.append(("Content-Encoding", "gzip"))
         for k, v in (("Content-Type", kind), ("Content-Length", str(len(body))), ("Cache-Control", keep), ("Content-Security-Policy", csp),
                      ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), *extra):
             self.send_header(k, v)
@@ -1443,7 +1489,7 @@ class Web(Guide):
             page, csp = desktop()
             host = self.headers.get("Host", "")
             csp = csp.replace("{WS}", f"wss://{host}" if re.fullmatch(r"[A-Za-z0-9.\-]{1,253}(:\d{1,5})?", host) else "")
-            return self.send(page, "text/html; charset=utf-8", csp=csp, keep="no-cache")
+            return self.send(page, "text/html; charset=utf-8", csp=csp, keep="no-cache", small="/")
         if path in ("/guide", "/morphyos.crt"):              # nothing secret in them: they are on http too
             return self.guide(path)
         if path == "/ping":
@@ -1452,7 +1498,7 @@ class Web(Guide):
             return self.send(MANIFEST, "application/manifest+json", keep="max-age=3600")
         if path in FILES:
             with open(WEB + path, "rb") as fh:
-                return self.send(fh.read(), FILES[path], keep="max-age=604800")
+                return self.send(fh.read(), FILES[path], keep="max-age=604800", small=path if FILES[path].startswith("text/") else None)
         if path == "/wallpapers/own.jpg":    # your own picture may be private: only after the login, unless you have said otherwise
             v = look_view(config())
             if not v["own"] or not (session_ok(self.token()) or v["lock"] and v["paper"] == "own"):
@@ -1489,7 +1535,9 @@ class Web(Guide):
         if path == "/api/state":
             if not session_ok(self.token()):
                 return self.json({"error": "You need to log in"}, 401)
-            R["seen"] = time.time()
+            away, R["seen"] = time.time() - R["seen"] > 60, time.time()
+            if away:                         # you are back: fresh weather, and who is watching
+                kick("do_sky", "do_plex")
             device_seen(self.token(), self.who())
             return self.send(_page["body"])
         return self.json({"error": "Not found"}, 404)
@@ -1777,7 +1825,7 @@ class Web(Guide):
             return self.json({"ok": True, **(updates_change(kind, a) or {})})
         if what == "service":
             v = save_service(a)              # knock on the door right away, so the old answer is not shown with a new address
-            on = port_open(*url_host(v["url"]))
+            on = answers(v["url"])
             with _lock:
                 R["svc"] = {**R["svc"], v["id"]: 1 if on else None}
             _changed()
@@ -2291,7 +2339,7 @@ def do_sky(cfg):
     wet = {51: .15, 53: .25, 55: .35, 56: .2, 57: .35, 61: .35, 63: .6, 65: 1, 66: .4, 67: .8, 80: .4, 81: .65, 82: 1, 95: .7, 96: .9, 99: 1}.get(code, 0)
     white = {71: .4, 73: .7, 75: 1, 77: .4, 85: .5, 86: 1}.get(code, 0)
     cloud = _num(c.get("cloud_cover"), 0, 100, 40) / 100
-    R["sky"] = {"at": here, **more, "code": code, "night": 0 if c.get("is_day", 1) else 1, "feels": round(_num(c.get("apparent_temperature"), -90, 60)) if isinstance(c.get("apparent_temperature"), (int, float)) else None, "cloud": round(max(cloud, .85 if wet or white else 0), 2), "rain": wet, "snow": white, "fog": .75 if code in (45, 48) else 0, "thunder": code >= 95,
+    R["sky"] = {"at": here, "t": time.time(), **more, "code": code, "night": 0 if c.get("is_day", 1) else 1, "feels": round(_num(c.get("apparent_temperature"), -90, 60)) if isinstance(c.get("apparent_temperature"), (int, float)) else None, "cloud": round(max(cloud, .85 if wet or white else 0), 2), "rain": wet, "snow": white, "fog": .75 if code in (45, 48) else 0, "thunder": code >= 95,
                 "wind": round(_num(c.get("wind_speed_10m"), 0, 60), 1), "temp": round(_num(c.get("temperature_2m"), -60, 60, 9)), "says": SKY.get(code, "") + (f", {round(c['temperature_2m'])}°" if isinstance(c.get("temperature_2m"), (int, float)) else "")}
     _sky["t"] = time.time()
 
@@ -2316,7 +2364,7 @@ def sky_view(cfg):
     if not p:
         return None
     here = (p["lat"], p["lon"])
-    return {"place": p["name"], "lat": here[0], "lon": here[1], **({k: v for k, v in w.items() if k != "at"} if w and w["at"] == here else {})}
+    return {"place": p["name"], "lat": here[0], "lon": here[1], **({k: v for k, v in w.items() if k not in ("at", "t")} if w and w["at"] == here and time.time() - w["t"] < 7200 else {})}
 
 
 WALL_MOST = 6_000_000

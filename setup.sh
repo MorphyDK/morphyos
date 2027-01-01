@@ -58,6 +58,12 @@ ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 ReadWritePaths=$STATE
+RestrictNamespaces=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 
 [Install]
 WantedBy=multi-user.target
@@ -91,10 +97,11 @@ EOF
 }
 
 healthy(){
-  local _
+  local _ port
+  port="$(python3 -c 'import json,sys; print(int(json.load(open(sys.argv[1])).get("https_port") or 443))' "$STATE/config.json" 2>/dev/null || echo 443)"
   for _ in $(seq 1 20); do
     sleep 1
-    curl -fsk --max-time 3 https://127.0.0.1/ping >/dev/null 2>&1 && return 0
+    curl -fsk --max-time 3 "https://127.0.0.1:$port/ping" >/dev/null 2>&1 && return 0
   done
   return 1
 }
@@ -149,12 +156,13 @@ do_files(){
   rm -rf "$APP.old"; [[ -d "$APP" ]] && mv "$APP" "$APP.old"
   mv "$new" "$APP"
   ln -sfn "$APP/setup.sh" /usr/local/bin/morphyos
+  local was=/etc/systemd/system/morphyos.service; rm -f "$was.old"; [[ -f "$was" ]] && cp -p "$was" "$was.old"
   unit; restart
   if healthy; then
-    ok "MorphyOS is running"
+    ok "MorphyOS is running"; rm -f "$was.old"
   elif [[ -d "$APP.old" ]]; then
     err "The new version did not start. Going back to the one you had"
-    rm -rf "$APP"; mv "$APP.old" "$APP"; restart; return 1
+    rm -rf "$APP"; mv "$APP.old" "$APP"; [[ -f "$was.old" ]] && mv "$was.old" "$was" && systemctl daemon-reload; restart; return 1
   else
     err "It did not start. See why with:  journalctl -u morphyos -n 30"; return 1
   fi
