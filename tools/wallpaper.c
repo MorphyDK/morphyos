@@ -66,8 +66,25 @@ int main(int ac,char**av){int W=atoi(av[1]),Ht=atoi(av[2]);MODE=atoi(av[3]);int 
   if(MODE==0){LD=norm(v(-.55f,.62f,-.35f));LC=v(.10f,.20f,.21f);AMB=v(.026f,.082f,.078f);HAZE=v(.018f,.054f,.070f);}
   if(MODE==1){LD=norm(v(-.72f,.17f,.42f));LC=v(2.1f,.92f,.42f);AMB=v(.17f,.14f,.24f);HAZE=v(.50f,.22f,.20f);}
   if(MODE==2){MOON=norm(v(-.30f,.43f,.85f));LD=norm(v(-.60f,.55f,.10f));LC=v(.42f,.52f,.68f);AMB=v(.060f,.085f,.125f);HAZE=v(.050f,.080f,.125f);}
+  if(MODE==3){LD=norm(v(-.62f,.55f,-.30f));LC=v(1.55f,1.42f,1.20f);AMB=v(.30f,.41f,.56f);HAZE=v(.42f,.57f,.74f);}
+  if(MODE==4){LD=norm(v(-.2f,.95f,-.2f));LC=v(.22f,.23f,.24f);AMB=v(.40f,.44f,.49f);HAZE=v(.40f,.44f,.48f);}
   V o=v(0,7.2f,0);float pit=.135f,f=1.28f;float*B=malloc(W*Ht*12);
   {V p=v(LX-o.x,5.2f+14.9f-o.y,LZ);float z=p.z*cosf(pit)+p.y*sinf(pit),y=p.y*cosf(pit)-p.z*sinf(pit);fprintf(stderr,"lamp %.4f %.4f\n",.5+p.x/z*f*Ht/2/W,.5-y/z*f/2);}
+  /* for the living landscape: only land and the land mirrored in still water. The browser draws the sky, the waves and the light itself.
+     Out come six numbers: the colour, how much is sky, how much is water, and the distance (on water: how much of the mirror is sky) */
+  if(ac>5){float*Q=malloc((size_t)W*Ht*24);
+    #pragma omp parallel for schedule(dynamic,4)
+    for(int j=0;j<Ht;j++)for(int i=0;i<W;i++){V s=v(0,0,0);float n=0,sk=0,wa=0,ms=0,dp=0;for(int k=0;k<AA*AA;k++){float jx=(k%AA+.5f)/AA,jy=(k/AA+.5f)/AA;float x=(2*(i+jx)-W)/Ht/f,y=(Ht-2*(j+jy))/Ht/f;V d=norm(v(x,y*cosf(pit)+sinf(pit),cosf(pit)-y*sinf(pit)));
+      float tw=d.y<-.0005f?-o.y/d.y:1e9f,th=hit(o,d,fminf(tw,760),8,.13f),T,T2;V q,c;float m=th>0?th:fminf(tw,900);int land=1;float t=m;
+      if(house(o,d,m,&T2,&q)){c=q;t=T2;int b=tower(o,d,T2,&T,&q);if(b){c=q;t=T;}}else if(tower(o,d,m,&T,&q)){c=q;t=T;}else if(th>0)c=ter(add(o,mul(d,th)),th,d);else land=0;
+      if(land){s=add(s,c);n++;dp+=1-expf(-t*.004f);}
+      else if(tw<1e8f){wa++;V p=add(o,mul(d,tw));p.y=.05f;V r=d;r.y=fmaxf(-r.y,.004f);r=norm(r);float h=hit(p,r,760,7,.16f),mm=h>0?h:900;int a=0;
+        if(house(p,r,mm,&T2,&q)){c=q;a=1;}else if(tower(p,r,mm,&T,&q)){c=q;a=1;}else if(h>0){c=ter(add(p,mul(r,h)),h,r);a=1;}
+        float fm=H(p.x,p.z,7);if(fm>-.9f){float u=ss(-.9f,-.05f,fm)*ss(.42f,.7f,fbm(p.x*1.7f,p.z*1.7f,4));V w=mul(add(AMB,mul(LC,.15f)),.8f);if(u>.35f){c=w;a=1;}}
+        if(a){s=add(s,c);n++;}else ms++;}
+      else sk++;}
+      float A=AA*AA,*P=Q+6*((size_t)j*W+i);if(n>0)s=mul(s,1/n);P[0]=fminf(s.x,6);P[1]=fminf(s.y,6);P[2]=fminf(s.z,6);P[3]=sk/A;P[4]=wa/A;P[5]=(wa>0?ms/wa:n>0?dp/n:1);if(n==0)P[0]=-1;}
+    fwrite(Q,24,(size_t)W*Ht,stdout);return 0;}
   #pragma omp parallel for schedule(dynamic,4)
   for(int j=0;j<Ht;j++)for(int i=0;i<W;i++){V s=v(0,0,0);for(int k=0;k<AA*AA;k++){float jx=(k%AA+.5f)/AA,jy=(k/AA+.5f)/AA;float x=(2*(i+jx)-W)/Ht/f,y=(Ht-2*(j+jy))/Ht/f;V d=norm(v(x,y*cosf(pit)+sinf(pit),cosf(pit)-y*sinf(pit)));V c;float tw=d.y<-.0005f?-o.y/d.y:1e9f;
       float th=hit(o,d,fminf(tw,760),8,.13f);float T,T2;V q;float m=th>0?th:fminf(tw,900);

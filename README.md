@@ -34,6 +34,10 @@ Your Proxmox machines are icons on a desktop. Click one to see how it is doing, 
 
 ![An update from start to finish](docs/update.gif)
 
+**The wallpaper is alive.** The lighthouse is green, yellow or red like your home, and the sun, the moon and the weather follow your town. Wait long enough, and you may see a whale.
+
+![The same desktop wallpaper at night, by day, in the evening and in rain](docs/landscape.jpg)
+
 ## Install
 
 You need Proxmox, and about ten minutes.
@@ -105,7 +109,7 @@ MorphyOS starts with a key that can only read. Everything more than that is **so
 
 MorphyDK, together with Claude. [MIT license](LICENSE): use it, change it and share it, as long as the name stays. It comes without any warranty.
 
-Parts made by others keep their own license: [xterm.js](https://github.com/xtermjs/xterm.js) (MIT) and [noVNC](https://github.com/novnc/noVNC) 1.7.0 (MPL 2.0, not changed, only packed into one file) in `app/web/lib/`, and the fonts Onest and JetBrains Mono in `app/web/fonts/`. Logos come from [dashboard-icons](https://github.com/homarr-labs/dashboard-icons) and are not a part of MorphyOS. It fetches the ones you use.
+Parts made by others keep their own license: [xterm.js](https://github.com/xtermjs/xterm.js) (MIT) and [noVNC](https://github.com/novnc/noVNC) 1.7.0 (MPL 2.0, not changed, only packed into one file) in `app/web/lib/`, and the fonts Onest and JetBrains Mono in `app/web/fonts/`. Logos come from [dashboard-icons](https://github.com/homarr-labs/dashboard-icons) and are not a part of MorphyOS. It fetches the ones you use. Weather by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0), free for non-commercial use.
 
 <sub>An independent community project, not affiliated with or endorsed by Proxmox Server Solutions GmbH, Synology Inc., Plex, Pi-hole, Microsoft, Canonical or anybody else whose product is mentioned here. All product names, logos and trademarks belong to their respective owners.</sub>
 

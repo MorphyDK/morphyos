@@ -254,6 +254,35 @@ class Parts(unittest.TestCase):
         self.assertEqual({sources.disk_key(n) for n in names}, {("d", 3)})
         self.assertEqual(sources.disk_key("Cache device 1"), sources.disk_key("nvme0n1"))
 
+    def test_weather(self):
+        """The weather is asked for only with a town and an open desktop, and a strange answer does no harm"""
+        import server
+        asked, answer = [], {"current": {"weather_code": 63, "cloud_cover": 20, "wind_speed_10m": 7.5, "temperature_2m": 3.6}}
+        real, server._meteo = server._meteo, lambda url, **q: asked.append(q) or answer
+        cfg = {"place": {"name": "Aarhus", "lat": 56.2, "lon": 10.2}}
+        try:
+            server.do_sky({})
+            server.R["seen"] = 0
+            server.do_sky(cfg)
+            self.assertEqual(asked, [])
+            self.assertEqual(server.sky_view(cfg), {"place": "Aarhus", "lat": 56.2, "lon": 10.2})
+            server.R["seen"] = time.time()
+            server.do_sky(cfg)
+            server.do_sky(cfg)
+            self.assertEqual(len(asked), 1)
+            v = server.sky_view(cfg)
+            self.assertEqual((v["says"], v["rain"], v["cloud"]), ("Rain, 4°", .6, .85))
+            self.assertIsNone(server.sky_view({}))
+            answer = {"current": {"weather_code": "x", "cloud_cover": None, "temperature_2m": "<b>"}}
+            server._sky["t"] = 0
+            server.do_sky(cfg)
+            self.assertEqual(server.sky_view(cfg)["says"], "Clear")
+            for bad in ({}, {"name": "A", "lat": 91, "lon": 1}, {"name": "A", "lat": "1", "lon": 1}, {"name": "A", "lat": float("nan"), "lon": 1}, {"name": "", "lat": 1, "lon": 1}):
+                with self.assertRaises(server.No):
+                    server.place_set(bad)
+        finally:
+            server._meteo = real
+
     def test_versions(self):
         """The version, the news and the script for the machines agree with each other"""
         root = os.path.join(home.HERE, "..")

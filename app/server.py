@@ -454,7 +454,7 @@ def port_open(host, port):
 
 now_ = lambda: int(time.time())
 R = {"node": None, "guests": [], "err": "", "at": 0, "ips": {}, "web": {}, "storage": [], "disks": [], "next": None, "log": {}, "pvepbs": [], "host": None,
-     "ups": None, "nas": [], "pbs": None, "cpu": {}, "plex": None, "seen": 0, "svc": {}, "latest": "", "coming": [], "pihole": None, "rdp": set()}
+     "ups": None, "nas": [], "pbs": None, "cpu": {}, "plex": None, "seen": 0, "svc": {}, "latest": "", "coming": [], "pihole": None, "rdp": set(), "sky": None}
 _pbs_state = {}
 _lock = threading.RLock()
 
@@ -1097,6 +1097,7 @@ def build(cfg):
                                "name": u["model"] if u["maker"].lower() in u["model"].lower() else f"{u['maker']} {u['model']}".strip(), "more": u.get("more") or {}, "use": power_view(cfg), "hours": [[round(rows[x]["sum"] / rows[x]["n"]) if x in rows and rows[x]["n"] else None, bool(x in rows and rows[x]["cut"])]
                                                                 for x in range(h - 23, h + 1)]}),
                 "plex": plex_view(cfg),
+                "sky": sky_view(cfg),
                 "pihole": R["pihole"] and {**R["pihole"], "web": pi_page(cfg)},
                 "bar": bar(cfg), "heard": cfg["heard"] if type(cfg.get("heard")) is int else 0,
                 "nas": [{"name": b["name"], "ok": False, "always": b["always"], "error": b["error"], "logo": logo_for(b["name"])} if not b["ok"] else
@@ -1145,7 +1146,7 @@ def every(sec, fn, first=0):
 
 def start_readings():
     for sec, fn, first in ((10, do_pve, 0), (10, do_ups, 0), (60, do_nas, 0), (60, do_pbs, 0), (5, build, 1),
-                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (600, do_host, 6), (3, do_plex, 2), (30, do_pihole, 2), (30, do_services, 1), (3600, do_latest, 20), (21600, do_logos, 4), (600, do_updates, 25), (86400, do_old, 60), (60, do_phone, 5)):
+                           (90, do_ips, 3), (60, do_storage, 3), (300, do_slow, 3), (600, do_host, 6), (3, do_plex, 2), (30, do_pihole, 2), (30, do_services, 1), (20, do_sky, 2), (3600, do_latest, 20), (21600, do_logos, 4), (600, do_updates, 25), (86400, do_old, 60), (60, do_phone, 5)):
         every(sec, fn, first)
 
 
@@ -1230,7 +1231,8 @@ def tls_daily(_cfg):
 
 # ---------------------------------------------------------------- web
 
-FILES = {"/wallpapers/aurora.jpg": "image/jpeg", "/wallpapers/dusk.jpg": "image/jpeg", "/wallpapers/moon.jpg": "image/jpeg",
+FILES = {**{f"/wallpapers/{n}.jpg": "image/jpeg" for n in ("land-night", "land-low", "land-day", "land-grey", "live-small")}, "/wallpapers/map.webp": "image/webp", "/lib/landscape.js": "text/javascript",
+         "/wallpapers/aurora.jpg": "image/jpeg", "/wallpapers/dusk.jpg": "image/jpeg", "/wallpapers/moon.jpg": "image/jpeg",
          "/fonts/onest.woff2": "font/woff2", "/fonts/onest-ext.woff2": "font/woff2", "/fonts/jetbrains-mono.woff2": "font/woff2",
          "/icon.png": "image/png", "/lib/xterm.js": "text/javascript", "/lib/addon-fit.js": "text/javascript", "/lib/xterm.css": "text/css", "/lib/novnc.js": "text/javascript", "/pictures/cpu.webp": "image/webp", "/pictures/ram.webp": "image/webp",
          "/pictures/bolt.webp": "image/webp", "/pictures/house.webp": "image/webp",
@@ -1702,6 +1704,14 @@ class Web(Guide):
             save_machine(a)
         elif what == "look":
             save_look(a)
+        elif what == "place/find":
+            return self.json({"ok": True, "hits": place_find(a.get("q"))})
+        elif what == "place/set":
+            place_set(a)
+            kick("do_sky")
+        elif what == "place/off":
+            change_config(lambda c: c.pop("place", None))
+            R["sky"] = None
         elif what == "restore/undo":
             try:
                 do_restore(read_json(backup.UNDO, {}), "The restore was undone", False)
@@ -2136,6 +2146,76 @@ def save_layout(a):
     change_config(lambda c: c.update(layout=out) if any(out.values()) else c.pop("layout", None))
 
 
+# ---- the weather over the desktop, from Open-Meteo: free, without an account, and only when you have chosen a town.
+# The place is rounded to about 10 km, and nobody is asked while the desktop is closed.
+
+SKY = {0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Overcast", 45: "Fog", 48: "Fog", 51: "Drizzle", 53: "Drizzle", 55: "Drizzle", 56: "Freezing drizzle", 57: "Freezing drizzle",
+       61: "Light rain", 63: "Rain", 65: "Heavy rain", 66: "Freezing rain", 67: "Freezing rain", 71: "Light snow", 73: "Snow", 75: "Heavy snow", 77: "Snow", 80: "Showers", 81: "Showers", 82: "Heavy showers",
+       85: "Snow showers", 86: "Heavy snow showers", 95: "Thunder", 96: "Thunder and hail", 99: "Thunder and hail"}
+_sky = {"t": 0, "at": None}
+
+
+def _meteo(url, **q):
+    with urllib.request.urlopen(url + "?" + urllib.parse.urlencode(q), timeout=10) as fh:
+        d = json.loads(fh.read(200_000))
+    if not isinstance(d, dict):
+        raise ValueError("a strange answer")
+    return d
+
+
+def _num(v, low, high, other=0.0):
+    return min(high, max(low, float(v))) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v else other
+
+
+def place_find(q):
+    q = str(q or "").strip()[:60]
+    if len(q) < 2:
+        raise No("Write the name of a town")
+    try:
+        d = _meteo("https://geocoding-api.open-meteo.com/v1/search", name=q, count=6, language="en", format="json")
+        return [{"name": str(r["name"])[:60], "more": ", ".join(str(r[k])[:40] for k in ("admin1", "country") if r.get(k)), "lat": round(_num(r["latitude"], -90, 90), 1), "lon": round(_num(r["longitude"], -180, 180), 1)}
+                for r in d.get("results") or [] if isinstance(r, dict) and r.get("name")][:6]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        raise No("The weather service did not answer. Is MorphyOS allowed to reach the internet?") from None
+
+
+def place_set(a):
+    name = re.sub(r"[\x00-\x1f]", "", str(a.get("name") or "")).strip()[:60]
+    if not name or not all(type(a.get(k)) in (int, float) and abs(a[k]) <= m for k, m in (("lat", 90), ("lon", 180))):
+        raise No("That did not look right")
+    change_config(lambda c: c.update(place={"name": name, "lat": round(a["lat"], 1), "lon": round(a["lon"], 1)}))
+
+
+def do_sky(cfg):
+    p = cfg.get("place")
+    if not p:
+        R["sky"] = None
+        return
+    here = (p["lat"], p["lon"])
+    if _sky["at"] != here:
+        _sky.update(t=0, at=here)
+        R["sky"] = None
+    if time.time() - R["seen"] > 30 or time.time() - _sky["t"] < 900:
+        return
+    _sky["t"] = time.time() - 720            # no answer: once more in three minutes
+    c = _meteo("https://api.open-meteo.com/v1/forecast", latitude=here[0], longitude=here[1], wind_speed_unit="ms", current="temperature_2m,weather_code,cloud_cover,wind_speed_10m").get("current") or {}
+    code = int(_num(c.get("weather_code"), 0, 99))
+    wet = {51: .15, 53: .25, 55: .35, 56: .2, 57: .35, 61: .35, 63: .6, 65: 1, 66: .4, 67: .8, 80: .4, 81: .65, 82: 1, 95: .7, 96: .9, 99: 1}.get(code, 0)
+    white = {71: .4, 73: .7, 75: 1, 77: .4, 85: .5, 86: 1}.get(code, 0)
+    cloud = _num(c.get("cloud_cover"), 0, 100, 40) / 100
+    R["sky"] = {"at": here, "cloud": round(max(cloud, .85 if wet or white else 0), 2), "rain": wet, "snow": white, "fog": .75 if code in (45, 48) else 0, "thunder": code >= 95,
+                "wind": round(_num(c.get("wind_speed_10m"), 0, 60), 1), "says": SKY.get(code, "") + (f", {round(c['temperature_2m'])}°" if isinstance(c.get("temperature_2m"), (int, float)) else "")}
+    _sky["t"] = time.time()
+
+
+def sky_view(cfg):
+    p, w = cfg.get("place"), R["sky"]
+    if not p:
+        return None
+    here = (p["lat"], p["lon"])
+    return {"place": p["name"], "lat": here[0], "lon": here[1], **({k: v for k, v in w.items() if k != "at"} if w and w["at"] == here else {})}
+
+
 WALL_MOST = 6_000_000
 
 
@@ -2153,7 +2233,7 @@ def look_view(cfg):
 def save_look(a):
     new = {}
     if "paper" in a:
-        if a["paper"] not in ("aurora", "dusk", "moon", "own"):
+        if a["paper"] not in ("live", "aurora", "dusk", "moon", "own"):
             raise No("Unknown wallpaper")
         new["paper"] = a["paper"]
     if "lock" in a:
@@ -2182,7 +2262,7 @@ def save_wall(body):
 def drop_wall():
     with contextlib.suppress(FileNotFoundError):
         os.unlink(at("wallpaper.jpg"))
-    change_config(lambda c: c.setdefault("look", {}).update(paper="aurora", lock=False))
+    change_config(lambda c: c.setdefault("look", {}).update(paper="live", lock=False))
 
 
 BAR = ("proxmox", "power", "backup", "pihole", "plex", "storage")
