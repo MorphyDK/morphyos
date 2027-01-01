@@ -1095,7 +1095,7 @@ def watch(cfg):
                 continue                     # it was stopped, or is being updated: that is not the same as fine
             if o["said"] and o["fine"] and (not key.startswith("vm:") or on.get(key[3:])):
                 note("pr", "", o["fine"], ("Down for " if key[:3] == "vm:" else "It lasted ") + dur(now - o["since"]))
-                if o.get("tel", "-") != "-" and phone.wants(tel, key) is not None:
+                if o.get("tel") != "-" and phone.wants(tel, key) is not None:      # also when it was over before the phone was told: what is in the history, you hear about
                     good.append((phone.kind_of(key), o["fine"], ("Down for " if key[:3] == "vm:" else "It lasted ") + dur(now - o["since"])))
                 w["boot"].pop(key[3:], None) if key[:3] == "vm:" else None
         if R["node"] and not R["err"]:

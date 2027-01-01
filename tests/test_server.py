@@ -114,6 +114,33 @@ class Server(unittest.TestCase):
             Plex.alive = True
             self.me.post("machine", {"id": "101"})
 
+    def test_07c_short(self):
+        """Something that is over before your phone was told is told anyway, once"""
+        import server
+        said, now, fault = [], [1000000], [("vm:9", "pve", "bad", "Web is down", "Web is up again", "", True)]
+        names = ("faults", "write_json", "read_json", "now_", "config")
+        keep, history, guests = {n: getattr(server, n) for n in names}, dict(server._h), server.R["guests"]
+        cfg = {"phone": {"on": True, "topic": "morphyos-aaaaaaaaaaaaaaaaaaaaaaaa"}}
+        server.write_json, server.read_json, server.now_, server.config = lambda *a: None, lambda n, d: d, lambda: now[0], lambda: cfg
+        server._h["events"], server.R["guests"], born, server._born = None, [{"id": 9, "status": "running"}], server._born, 0
+        tell, server.TEL.tell = server.TEL.tell, lambda *a, **k: said.append(a[1:3])
+        try:
+            server.faults = lambda _: (fault, set())
+            server.watch(cfg)
+            now[0] += 45
+            server.watch(cfg)
+            self.assertEqual(said, [])
+            now[0] += 5
+            server.faults = lambda _: ([], set())
+            server.watch(cfg)
+            server.watch(cfg)
+            self.assertEqual([x[0] for x in said], ["✅ Web is up again"])
+        finally:
+            for n, v in keep.items():
+                setattr(server, n, v)
+            server.TEL.tell, server._born, server.R["guests"] = tell, born, guests
+            server._h.update(history)
+
     def test_08_proxmox_gone(self):
         """When Proxmox does not answer, MorphyOS says so and does not blame the machines"""
         Proxmox.answers = False

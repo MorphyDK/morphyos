@@ -62,7 +62,7 @@ void main(){vec2 f=gl_FragCoord.xy/res;f.y=1.-f.y;vec2 px=view.xy+f*view.zw,u=px
     if(whT!=0.){vec4 k=whale(p,r,900.);w=mix(w,k.rgb,k.a*.5);vec3 q=wl(p);float T=abs(whT),e=exp(-pow(q.x/8.,2.)-pow(q.z/2.6,2.))*smoothstep(.06,.2,T)*(1.-smoothstep(.93,1.,T));w=mix(w,amb*.62+.05,e*smoothstep(.40,.66,fbm(q.xz*vec2(1.1,2.6)+vec2(t*.5,0.)))*.75);}
     w=mix(w,fogc,fog*(1.-exp(-s*.011)));c=mix(c,w,m.g);far=min(far,m.g>.5?s:far);}
   vec4 wh=whale(O,d,m.g>.5?900.:far);c=mix(c,wh.rgb,wh.a);if(whT!=0.)c=mix(c,amb*.8+.12,clamp(blow(O,d)*.8,0.,.75));
-  if(starT>0.){vec2 q=mix(star.xy,star.zw,starT),e=normalize(star.zw-star.xy),v=px-q;float a=dot(v,-e),b=dot(v,vec2(-e.y,e.x));float g=a>0.?exp(-a/95.)*exp(-b*b/(1.1+1.3*max(0.,1.-a/260.))):exp(-dot(v,v)/5.);g+=exp(-dot(v,v)/60.)*.5;c+=vec3(.86,.94,1.)*g*m.r*sin(3.14159*clamp(starT,0.,1.))*1.5*(1.-.9*cloud);}
+  if(starT>0.){vec2 q=mix(star.xy,star.zw,starT),e=normalize(star.zw-star.xy),v=px-q;float a=dot(v,-e),b=dot(v,vec2(-e.y,e.x));float g=a>0.?exp(-a/150.)*exp(-b*b/(1.6+5.*max(0.,1.-a/330.))):exp(-dot(v,v)/9.);g+=exp(-dot(v,v)/170.)*.75+exp(-length(v)/38.)*.16;c+=vec3(.86,.94,1.)*g*m.r*sin(3.14159*clamp(starT,0.,1.))*1.5*(1.-.9*cloud);}
   if(birds>.01){vec2 g=gulls(px);c=mix(c,mix(amb*.55+ccol*.42+.06,amb*.30,g.y),g.x*birds*(1.-.8*fog));}
   c=mix(c,fogc,fo);
   c+=lamp*beam(O,d,gr>.5?far:900.)*.42*(1.-.78*day)*(1.+fog*.8+rain*.3);
@@ -114,11 +114,11 @@ function start(box,o){
     let q=scene({now:Date.now(),lat:52,lon:10,...s});const pic=s.pic?1:0;if(pic){const P={aurora:[rgb(6,16,44),rgb(40,150,140),rgb(50,120,118)],dusk:[rgb(48,54,140),rgb(214,140,150),rgb(150,104,112)],moon:[rgb(18,34,88),rgb(92,120,160),rgb(66,84,116)]}[s.pic]||[];q={...q,W:[1,0,0,0],zen:P[0],hor:P[1],amb:P[2],ccol:P[2],day:s.pic==="dusk"?.35:0,night:1,cloud:0,sun:dir(.9,.2),moon:dir(-.33,.43)};s.rain=s.snow=s.fog=0}
     let ok=need("map.webp",4);if(pic){want[0]=s.pic+".jpg";ok=need(s.pic+".jpg",0)&&ok}else q.W.forEach((w,i)=>{if(s.all){want[i]=S[i];need(S[i],i)}if(w>.002){want[i]=S[i];ok=need(S[i],i)&&ok}});if(!ok){if(!shown)return true;if(has[0]&&!pic&&has[0]!==S[0]||pic&&has[0]!==s.pic+".jpg")return true}
     const c=s.lamp;lampc=lampc&&live?mx(lampc,c,Math.min(1,dt*2.2)):c;th+=dt*(s.speed||.42);const wi=Math.min(1,(s.wind??4)/16);drift[0]+=dt*(.0016+.010*wi);drift[1]+=dt*.0012;
-    if(live&&!star&&(nextStar-=dt)<0&&q.night>.6&&q.cloud<.75)star={t:0,x:x0+W*(.12+Math.random()*.6),y:60+Math.random()*260,d:Math.random()<.5?-1:1};if(star){star.t+=dt/.95;if(star.t>=1){star=0;nextStar=140+Math.random()*260}}
-    if(live&&!whale&&(nextWhale-=dt)<0)whale={t:.001,d:Math.random()<.5?-1:1,z:40+Math.random()*8,u:.26+Math.random()*.34};if(whale){whale.t+=dt/19;if(whale.t>=1){whale=0;nextWhale=380+Math.random()*520}}
+    if(live&&!star&&(nextStar-=dt)<0&&q.night>.6&&q.cloud<.75)star={t:0,x:x0+W*(.12+Math.random()*.6),y:60+Math.random()*260,d:Math.random()<.5?-1:1};if(star){star.t+=dt/1.5;if(star.t>=1){star=0;nextStar=60+Math.random()*120}}
+    if(live&&!whale&&(nextWhale-=dt)<0)whale={t:.001,d:Math.random()<.5?-1:1,z:40+Math.random()*8,u:.26+Math.random()*.34};if(whale){whale.t+=dt/19;if(whale.t>=1){whale=0;nextWhale=240+Math.random()*300}}
     f("res",cv.width,cv.height);f("view",x0,y0,W,H);f("t",T);f("th",th%(2*Math.PI));f("wind",wi);f("pic",pic);f("W",...q.W);for(const k of["zen","hor","glow","sun","moon","phase","ccol","cdark","amb","fogc"])f(k,...q[k]);for(const k of["day","night","cloud","power","gain"])f(k,q[k]);f("lamp",...lampc);f("drift",...drift.map(x=>x%256));
     f("rain",s.rain||0);f("snow",s.snow||0);f("fog",s.fog||0);f("flash",live&&s.thunder&&Math.sin(T*.9)+Math.sin(T*.37+1)>1.86&&Math.random()<.6?.5:0);
-    f("birds",pic?(s.pic==="dusk"?1:0):st(.35,.8,q.day)*(1-Math.min(1,(s.rain||0)*1.6+(s.snow||0))));if(star){const e=star.t*1.0,X=star.x,Y=star.y;f("star",X,Y,X+star.d*620,Y+230);f("starT",Math.max(.001,e))}else f("starT",0);
+    f("birds",pic?(s.pic==="dusk"?1:0):st(.35,.8,q.day)*(1-Math.min(1,(s.rain||0)*1.6+(s.snow||0))));if(star){const e=star.t*1.0,X=star.x,Y=star.y;f("star",X,Y,X+star.d*820,Y+300);f("starT",Math.max(.001,e))}else f("starT",0);
     if(whale){const px=x0+W*whale.u,X=(2*px-2560)/1600/1.28*whale.z;f("whP",X,0,whale.z);f("whT",whale.d*Math.max(.001,whale.t))}else{f("whP",0,0,60);f("whT",0)}
     const b=performance.now();gl.drawArrays(gl.TRIANGLES,0,3);cur=q;
     /* a computer without a real graphics card (a virtual machine, say) gets a smaller picture, and then one that stands still */
