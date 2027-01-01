@@ -322,7 +322,17 @@ class Parts(unittest.TestCase):
             v = server.sky_view(cfg)
             self.assertEqual((v["says"], v["rain"], v["cloud"]), ("Rain, 4°", .6, .85))
             self.assertIsNone(server.sky_view({}))
-            answer = {"current": {"weather_code": "x", "cloud_cover": None, "temperature_2m": "<b>"}}
+            answer = {"current": {"time": "2027-01-01T22:45", "is_day": 0, "temperature_2m": -2.4, "apparent_temperature": -6}, "hourly": {"time": ["2027-01-01T21:00", "2027-01-01T22:00", "<b>", "2027-01-01T23:00"],
+                      "temperature_2m": [1, -2.4, 0, None], "weather_code": [0, 71, 1, 3], "precipitation_probability": [0, 80, 0, 5], "is_day": [0, 0, 0, 0]},
+                      "daily": {"time": ["2027-01-01", "x"], "weather_code": [71, 1], "temperature_2m_max": [1.2, 1], "temperature_2m_min": [-3, 1], "precipitation_sum": [2.5, 0], "wind_speed_10m_max": [8, 1],
+                                "sunrise": ["2027-01-01T08:41", "x"], "sunset": ["<img>", "x"]}}
+            server._sky["t"] = 0
+            server.do_sky(cfg)
+            v = server.sky_view(cfg)
+            self.assertEqual(v["hours"], [["22:00", -2.4, 71, 80, 1], ["23:00", 0, 3, 5, 1]])
+            self.assertEqual(v["days"], [["2027-01-01", 71, 1.2, -3, 2.5, 8, "08:41", ""]])
+            self.assertEqual((v["night"], v["temp"], v["feels"]), (1, -2, -6))
+            answer = {"hourly": [1], "daily": {"time": "no"}, "current": {"weather_code": "x", "cloud_cover": None, "temperature_2m": "<b>"}}
             server._sky["t"] = 0
             server.do_sky(cfg)
             self.assertEqual(server.sky_view(cfg)["says"], "Clear")

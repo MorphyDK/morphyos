@@ -1792,6 +1792,7 @@ class Web(Guide):
             return self.json({"ok": True, "hits": place_find(a.get("q"))})
         elif what == "place/set":
             place_set(a)
+            save_bar("weather", True)
             kick("do_sky")
         elif what == "place/off":
             change_config(lambda c: c.pop("place", None))
@@ -2282,14 +2283,32 @@ def do_sky(cfg):
     if time.time() - R["seen"] > 30 or time.time() - _sky["t"] < 900:
         return
     _sky["t"] = time.time() - 720            # no answer: once more in three minutes
-    c = _meteo("https://api.open-meteo.com/v1/forecast", latitude=here[0], longitude=here[1], wind_speed_unit="ms", current="temperature_2m,weather_code,cloud_cover,wind_speed_10m").get("current") or {}
+    c = _meteo("https://api.open-meteo.com/v1/forecast", latitude=here[0], longitude=here[1], wind_speed_unit="ms", timezone="auto", forecast_days=7,
+               current="temperature_2m,apparent_temperature,is_day,weather_code,cloud_cover,wind_speed_10m", hourly="temperature_2m,weather_code,precipitation_probability,is_day",
+               daily="weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,sunrise,sunset")
+    c, more = c.get("current") or {}, forecast(c)
     code = int(_num(c.get("weather_code"), 0, 99))
     wet = {51: .15, 53: .25, 55: .35, 56: .2, 57: .35, 61: .35, 63: .6, 65: 1, 66: .4, 67: .8, 80: .4, 81: .65, 82: 1, 95: .7, 96: .9, 99: 1}.get(code, 0)
     white = {71: .4, 73: .7, 75: 1, 77: .4, 85: .5, 86: 1}.get(code, 0)
     cloud = _num(c.get("cloud_cover"), 0, 100, 40) / 100
-    R["sky"] = {"at": here, "cloud": round(max(cloud, .85 if wet or white else 0), 2), "rain": wet, "snow": white, "fog": .75 if code in (45, 48) else 0, "thunder": code >= 95,
+    R["sky"] = {"at": here, **more, "code": code, "night": 0 if c.get("is_day", 1) else 1, "feels": round(_num(c.get("apparent_temperature"), -90, 60)) if isinstance(c.get("apparent_temperature"), (int, float)) else None, "cloud": round(max(cloud, .85 if wet or white else 0), 2), "rain": wet, "snow": white, "fog": .75 if code in (45, 48) else 0, "thunder": code >= 95,
                 "wind": round(_num(c.get("wind_speed_10m"), 0, 60), 1), "temp": round(_num(c.get("temperature_2m"), -60, 60, 9)), "says": SKY.get(code, "") + (f", {round(c['temperature_2m'])}°" if isinstance(c.get("temperature_2m"), (int, float)) else "")}
     _sky["t"] = time.time()
+
+
+def forecast(d):
+    """The next 24 hours and seven days, as short lists. Anything that looks strange is left out."""
+    def table(name, *cols):
+        t = d.get(name) if isinstance(d.get(name), dict) else {}
+        return list(zip(*(t.get(k) if isinstance(t.get(k), list) else [] for k in ("time", *cols))))
+    n = lambda v, low, high, other=0: round(_num(v, low, high, other), 1)
+    clock = lambda v: v[11:16] if isinstance(v, str) and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d", v) else ""
+    now = str((d.get("current") or {}).get("time") or "")[:13]
+    hours = [[clock(t), n(a, -90, 60), int(n(b, 0, 99)), int(n(c, 0, 100)), 0 if e else 1] for t, a, b, c, e in table("hourly", "temperature_2m", "weather_code", "precipitation_probability", "is_day") if clock(t) and t[:13] >= now][:24]
+    days = [[t, int(n(a, 0, 99)), n(b, -90, 60), n(c, -90, 60), n(e, 0, 999), n(f, 0, 90), clock(g), clock(h)]
+            for t, a, b, c, e, f, g, h in table("daily", "weather_code", "temperature_2m_max", "temperature_2m_min", "precipitation_sum", "wind_speed_10m_max", "sunrise", "sunset")
+            if isinstance(t, str) and re.fullmatch(r"\d{4}-\d\d-\d\d", t)][:7]
+    return {"hours": hours, "days": days}
 
 
 def sky_view(cfg):
@@ -2311,7 +2330,7 @@ def look_view(cfg):
     except OSError:
         own = 0
     p = v.get("paper") or ""
-    return {"paper": p if p != "own" or own else "", "glass": {True: "clear", "clear": "clear", "frost": "frost"}.get(v.get("glass"), ""), "own": own, "x": v.get("x", 50), "y": v.get("y", 50), "lock": v.get("lock") is True}
+    return {"paper": p if p != "own" or own else "", "glass": {True: "clear", "clear": "clear", "frost": "frost"}.get(v.get("glass"), ""), "own": own, "x": v.get("x", 50), "y": v.get("y", 50), "lock": v.get("lock") is True, "sky": v.get("sky") is not False}
 
 
 def save_look(a):
@@ -2322,6 +2341,8 @@ def save_look(a):
         new["paper"] = a["paper"]
     if "lock" in a:
         new["lock"] = a["lock"] is True
+    if "sky" in a:
+        new["sky"] = a["sky"] is True
     if "glass" in a:
         new["glass"] = a["glass"] if a["glass"] in ("clear", "frost") else ""
     for k in ("x", "y"):
@@ -2349,7 +2370,7 @@ def drop_wall():
     change_config(lambda c: c.setdefault("look", {}).update(paper="live", lock=False))
 
 
-BAR = ("proxmox", "power", "backup", "pihole", "plex", "storage")
+BAR = ("proxmox", "power", "backup", "pihole", "plex", "storage", "weather")
 
 
 def bar(cfg):
