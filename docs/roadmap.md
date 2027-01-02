@@ -12,7 +12,8 @@ Everything that was on this list is made. Now it has to run well for some days f
 - **Graphs that remember:** processor, memory, disk and power for the last week and month
 - **It is going to be full:** "this disk is full in about four months"
 - **Docker:** which programs run in the containers, and which have a new version
-- **More than one Proxmox host** on the same desktop
+- **Proxmox clusters:** MorphyOS finds the other hosts by itself, with the same connection, and shows every machine on one desktop. One message when a host goes down, not one for each machine on it. **Do you have a cluster and want to help test it?** Write under **Issues**
+- **Several Proxmox hosts without a cluster**, each with its own connection
 - **Wake up:** turn on a NAS or a computer from its icon
 - **Certificates** that soon run out
 - **The way out:** when the internet was gone, and for how long
